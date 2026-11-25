@@ -6,10 +6,13 @@
 #   * never uploaded to the download host;
 #   * the app shows its version as <version>-test.<short commit> (pool-core `display_version`), while the updater and
 #     the servers see the plain package version, so a later stable release updates it as usual.
-# Manual dispatch only (macOS minutes cost 10x): pick the branch under "Use workflow from".
+# Started by hand only (macOS minutes cost 10x): "Run workflow" on a branch (once this file is on main), or the label
+# `test-build` on a pull request (macOS only). Remove and re-add the label for a new build of the same PR.
 name: client-test-build
 
 on:
+  pull_request:
+    types: [labeled]
   workflow_dispatch:
     inputs:
       platforms:
@@ -33,7 +36,7 @@ jobs:
   test-build:
     name: test-build-${{ matrix.name }}
     # tags belong to client-release; a test build is never made from a release tag
-    if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+    if: ${{ !startsWith(github.ref, 'refs/tags/') && (github.event_name == 'workflow_dispatch' || github.event.label.name == 'test-build') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     strategy:
@@ -53,6 +56,9 @@ jobs:
         working-directory: .
         run: git config --global core.autocrlf false
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          # a pull request builds its own head commit, not the merge preview
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - name: Test build label
         run: |
           sha="$(git rev-parse --short=7 HEAD)"
