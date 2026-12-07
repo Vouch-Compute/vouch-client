@@ -36,5 +36,10 @@
       "rejected": "The update was rejected: {detail}",
       "refused": "The update was refused: {detail}"
     }
+  },
+  "installer": {
+    "stillRunning": "The Vouch Compute agent is still running and could not be stopped, so the installation cannot continue. Try again, or restart the computer and run the installer again.",
+    "leftoverAfterRestart": "Vouch Compute was removed, but some of its files were still in use. They will be deleted when you restart the computer:\n\n{path}",
+    "leftoverDeleteByHand": "Vouch Compute was removed, but some of its files could not be deleted. Restart the computer, then delete this folder:\n\n{path}"
   }
 }

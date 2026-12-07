@@ -36,5 +36,10 @@
       "rejected": "更新未被接受：{detail}",
       "refused": "已拒绝此更新：{detail}"
     }
+  },
+  "installer": {
+    "stillRunning": "Vouch Compute 代理程序仍在运行且无法停止，因此安装无法继续。请重试，或重新启动计算机后再次运行安装程序。",
+    "leftoverAfterRestart": "Vouch Compute 已卸载，但其部分文件仍在使用中。这些文件将在您重新启动计算机时删除：\n\n{path}",
+    "leftoverDeleteByHand": "Vouch Compute 已卸载，但其部分文件无法删除。请重新启动计算机，然后删除此文件夹：\n\n{path}"
   }
 }

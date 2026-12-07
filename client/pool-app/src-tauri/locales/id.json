@@ -36,5 +36,10 @@
       "rejected": "Pembaruan ditolak: {detail}",
       "refused": "Pembaruan tidak diterima: {detail}"
     }
+  },
+  "installer": {
+    "stillRunning": "Agen Vouch Compute masih berjalan dan tidak dapat dihentikan, sehingga instalasi tidak dapat dilanjutkan. Coba lagi, atau mulai ulang komputer lalu jalankan penginstal sekali lagi.",
+    "leftoverAfterRestart": "Instalan Vouch Compute telah dihapus, tetapi beberapa filenya masih digunakan. File tersebut akan dihapus saat Anda memulai ulang komputer:\n\n{path}",
+    "leftoverDeleteByHand": "Instalan Vouch Compute telah dihapus, tetapi beberapa filenya tidak dapat dihapus. Mulai ulang komputer, lalu hapus folder ini:\n\n{path}"
   }
 }

@@ -36,5 +36,10 @@
       "rejected": "Se rechazó la actualización: {detail}",
       "refused": "Se denegó la actualización: {detail}"
     }
+  },
+  "installer": {
+    "stillRunning": "El agente de Vouch Compute sigue en ejecución y no se pudo detener, así que la instalación no puede continuar. Vuelve a intentarlo, o reinicia el equipo y ejecuta de nuevo el instalador.",
+    "leftoverAfterRestart": "Se desinstaló Vouch Compute, pero algunos de sus archivos todavía estaban en uso. Se eliminarán cuando reinicies el equipo:\n\n{path}",
+    "leftoverDeleteByHand": "Se desinstaló Vouch Compute, pero algunos de sus archivos no se pudieron eliminar. Reinicia el equipo y, después, elimina esta carpeta:\n\n{path}"
   }
 }
