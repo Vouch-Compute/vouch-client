@@ -36,5 +36,10 @@
       "rejected": "Das Update wurde zurückgewiesen: {detail}",
       "refused": "Das Update wurde abgelehnt: {detail}"
     }
+  },
+  "installer": {
+    "stillRunning": "Der Agent von Vouch Compute läuft noch und konnte nicht beendet werden, daher kann die Installation nicht fortgesetzt werden. Versuchen Sie es erneut, oder starten Sie den Computer neu und führen Sie das Installationsprogramm noch einmal aus.",
+    "leftoverAfterRestart": "Vouch Compute wurde deinstalliert, aber einige seiner Dateien waren noch in Gebrauch. Sie werden beim nächsten Neustart des Computers gelöscht:\n\n{path}",
+    "leftoverDeleteByHand": "Vouch Compute wurde deinstalliert, aber einige seiner Dateien konnten nicht gelöscht werden. Starten Sie den Computer neu und löschen Sie dann diesen Ordner:\n\n{path}"
   }
 }
