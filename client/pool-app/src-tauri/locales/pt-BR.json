@@ -36,5 +36,10 @@
       "rejected": "A atualização foi rejeitada: {detail}",
       "refused": "A atualização foi recusada: {detail}"
     }
+  },
+  "installer": {
+    "stillRunning": "O agente do Vouch Compute ainda está em execução e não pôde ser interrompido, então a instalação não pode continuar. Tente novamente ou reinicie o computador e execute o instalador outra vez.",
+    "leftoverAfterRestart": "O Vouch Compute foi desinstalado, mas alguns dos seus arquivos ainda estavam em uso. Eles serão excluídos quando você reiniciar o computador:\n\n{path}",
+    "leftoverDeleteByHand": "O Vouch Compute foi desinstalado, mas alguns dos seus arquivos não puderam ser excluídos. Reinicie o computador e depois exclua esta pasta:\n\n{path}"
   }
 }

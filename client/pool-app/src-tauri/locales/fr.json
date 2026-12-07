@@ -36,5 +36,10 @@
       "rejected": "La mise à jour a été rejetée\u00a0: {detail}",
       "refused": "La mise à jour a été refusée\u00a0: {detail}"
     }
+  },
+  "installer": {
+    "stillRunning": "L’agent Vouch Compute est toujours en cours d’exécution et n’a pas pu être arrêté\u00a0: l’installation ne peut donc pas continuer. Réessayez, ou redémarrez l’ordinateur et relancez le programme d’installation.",
+    "leftoverAfterRestart": "Vouch Compute a été désinstallé, mais certains de ses fichiers étaient encore utilisés. Ils seront supprimés au redémarrage de l’ordinateur\u00a0:\n\n{path}",
+    "leftoverDeleteByHand": "Vouch Compute a été désinstallé, mais certains de ses fichiers n’ont pas pu être supprimés. Redémarrez l’ordinateur, puis supprimez ce dossier\u00a0:\n\n{path}"
   }
 }
