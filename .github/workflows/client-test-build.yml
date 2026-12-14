@@ -6,8 +6,9 @@
 #   * never uploaded to the download host;
 #   * the app shows its version as <version>-test.<short commit> (pool-core `display_version`), while the updater and
 #     the servers see the plain package version, so a later stable release updates it as usual.
-# Started by hand only (macOS minutes cost 10x): "Run workflow" on a branch (once this file is on main), or the label
-# `test-build` on a pull request (macOS only). Remove and re-add the label for a new build of the same PR.
+# Started by hand only (macOS minutes cost 10x): "Run workflow" on a branch (once this file is on main), or a label on a
+# pull request: `test-build` (macOS), `test-build-windows` (Windows) or `test-build-all` (all three). Remove and re-add
+# the label for a new build of the same PR.
 name: client-test-build
 
 on:
@@ -16,16 +17,17 @@ on:
   workflow_dispatch:
     inputs:
       platforms:
-        description: "macos (arm64 .dmg) or all (also Windows and Linux)"
+        description: "macos (arm64 .dmg), windows (x64 NSIS .exe) or all (also Linux)"
         type: choice
         default: macos
-        options: [macos, all]
+        options: [macos, windows, all]
 
 permissions:
   contents: read
 
 concurrency:
-  group: client-test-build-${{ github.ref }}
+  # per label or platform choice, so adding an unrelated label to a PR never cancels a running test build
+  group: client-test-build-${{ github.ref }}-${{ github.event.label.name || inputs.platforms }}
   cancel-in-progress: true
 
 env:
@@ -36,13 +38,13 @@ jobs:
   test-build:
     name: test-build-${{ matrix.name }}
     # tags belong to client-release; a test build is never made from a release tag
-    if: ${{ !startsWith(github.ref, 'refs/tags/') && (github.event_name == 'workflow_dispatch' || github.event.label.name == 'test-build') }}
+    if: ${{ !startsWith(github.ref, 'refs/tags/') && (github.event_name == 'workflow_dispatch' || contains(fromJSON('["test-build","test-build-windows","test-build-all"]'), github.event.label.name)) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(inputs.platforms == 'all' && '[{"name":"macos-arm64","os":"macos-latest","bundles":"app,dmg"},{"name":"windows-x64","os":"windows-latest","bundles":"nsis"},{"name":"linux-x64","os":"ubuntu-22.04","bundles":"appimage,deb"}]' || '[{"name":"macos-arm64","os":"macos-latest","bundles":"app,dmg"}]') }}
+        include: ${{ fromJSON((inputs.platforms == 'all' || github.event.label.name == 'test-build-all') && '[{"name":"macos-arm64","os":"macos-latest","bundles":"app,dmg"},{"name":"windows-x64","os":"windows-latest","bundles":"nsis"},{"name":"linux-x64","os":"ubuntu-22.04","bundles":"appimage,deb"}]' || (inputs.platforms == 'windows' || github.event.label.name == 'test-build-windows') && '[{"name":"windows-x64","os":"windows-latest","bundles":"nsis"}]' || '[{"name":"macos-arm64","os":"macos-latest","bundles":"app,dmg"}]') }}
     defaults:
       run:
         working-directory: client
