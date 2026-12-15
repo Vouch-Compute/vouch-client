@@ -71,9 +71,7 @@ pub async fn call(method: &str, params: Value) -> Result<Value, String> {
     let line = format!("{}\n", json!({ "id": id, "token": token.trim(), "method": method, "params": params }));
     #[cfg(windows)]
     {
-        let pipe = tokio::net::windows::named_pipe::ClientOptions::new()
-            .open(endpoint_name())
-            .map_err(|_| crate::i18n::t("error.agentNotRunning"))?;
+        let pipe = open_pipe(&endpoint_name()).await.map_err(|_| crate::i18n::t("error.agentNotRunning"))?;
         roundtrip(pipe, line).await
     }
     #[cfg(unix)]
@@ -82,6 +80,31 @@ pub async fn call(method: &str, params: Value) -> Result<Value, String> {
             .await
             .map_err(|_| crate::i18n::t("error.agentNotRunning"))?;
         roundtrip(s, line).await
+    }
+}
+
+/// `ERROR_PIPE_BUSY`: the pipe exists (so the agent is running) but no instance is waiting for a client.
+#[cfg(windows)]
+const ERROR_PIPE_BUSY: i32 = 231;
+
+/// How long a busy pipe is retried before the call fails.
+#[cfg(windows)]
+const PIPE_BUSY_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// Open the agent's control pipe. The agent keeps one instance listening and creates the next one right after a
+/// client connects, so two calls that start together (the page's status poll and a view load share one timer tick)
+/// can find the pipe busy for a moment. That is a running agent, not a missing one: retry for a short while instead
+/// of reporting "not running". A pipe that does not exist (no agent) still fails at once.
+#[cfg(windows)]
+async fn open_pipe(name: &str) -> std::io::Result<tokio::net::windows::named_pipe::NamedPipeClient> {
+    let deadline = tokio::time::Instant::now() + PIPE_BUSY_WAIT;
+    loop {
+        match tokio::net::windows::named_pipe::ClientOptions::new().open(name) {
+            Err(e) if e.raw_os_error() == Some(ERROR_PIPE_BUSY) && tokio::time::Instant::now() < deadline => {
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+            r => return r,
+        }
     }
 }
 
@@ -112,4 +135,66 @@ pub async fn ensure_running() -> Result<(), String> {
         }
     }
     Err(crate::i18n::t("error.agentDidNotStart"))
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    use tokio::net::windows::named_pipe::ServerOptions;
+
+    /// A stand-in for pool-core's control loop (`pool_core::control::serve`): one listening instance, the next one
+    /// created after each connect, each connection answered on its own task.
+    fn spawn_server(name: String) {
+        let mut server = ServerOptions::new().first_pipe_instance(true).create(&name).unwrap();
+        tokio::spawn(async move {
+            loop {
+                server.connect().await.unwrap();
+                let conn = server;
+                server = ServerOptions::new().create(&name).unwrap();
+                tokio::spawn(async move {
+                    let (r, mut w) = tokio::io::split(conn);
+                    let mut lines = BufReader::new(r).lines();
+                    if let Ok(Some(_)) = lines.next_line().await {
+                        let _ = w.write_all(b"{\"ok\":true,\"result\":\"up\"}\n").await;
+                    }
+                });
+            }
+        });
+    }
+
+    /// Calls that start together all reach a running agent: none is told the agent is not running.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn concurrent_calls_reach_a_running_agent() {
+        let name = format!(r"\\.\pipe\vouch-core-busy-test-{}", std::process::id());
+        spawn_server(name.clone());
+        let mut tasks = Vec::new();
+        for _ in 0..8 {
+            let name = name.clone();
+            tasks.push(tokio::spawn(async move {
+                let mut failures = 0;
+                for _ in 0..50 {
+                    match open_pipe(&name).await {
+                        Ok(pipe) => assert_eq!(roundtrip(pipe, "{}\n".into()).await.unwrap(), Value::from("up")),
+                        Err(_) => failures += 1,
+                    }
+                }
+                failures
+            }));
+        }
+        let mut failures = 0;
+        for t in tasks {
+            failures += t.await.unwrap();
+        }
+        assert_eq!(failures, 0, "a busy pipe was reported as a missing agent");
+    }
+
+    /// With no agent at all the call fails at once, without waiting out the busy retry.
+    #[tokio::test]
+    async fn missing_agent_fails_fast() {
+        let name = format!(r"\\.\pipe\vouch-core-missing-test-{}", std::process::id());
+        let t0 = std::time::Instant::now();
+        assert!(open_pipe(&name).await.is_err());
+        assert!(t0.elapsed() < PIPE_BUSY_WAIT / 4, "{:?}", t0.elapsed());
+    }
 }
