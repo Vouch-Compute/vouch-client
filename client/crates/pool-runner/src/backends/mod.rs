@@ -19,6 +19,8 @@ pub mod candle_embed;
 pub mod candle_whisper;
 #[cfg(feature = "onnx")]
 pub mod onnx;
+#[cfg(all(feature = "onnx", target_os = "macos"))]
+pub mod onnx_macos;
 // `tokenizer.json` layouts (bge-m3); also compiled in test builds so the default `cargo test` checks them
 #[cfg(any(feature = "onnx", test))]
 pub mod hf_export;

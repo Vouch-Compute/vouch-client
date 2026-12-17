@@ -70,7 +70,11 @@ fn session(model: &[u8], external: &External, gpu: bool) -> anyhow::Result<(Sess
         }
     }
     let _ = gpu;
-    Ok((builder(external)?.commit_from_memory(model)?, BACKEND_CPU))
+    let b = builder(external)?;
+    // macOS: a performance-core thread pool without spinning (`onnx_macos.rs`); same outputs
+    #[cfg(target_os = "macos")]
+    let b = super::onnx_macos::cpu_options(b)?;
+    Ok((b.commit_from_memory(model)?, BACKEND_CPU))
 }
 
 pub fn embed(bundle: &mut VerifiedBundle, inputs: &[String]) -> anyhow::Result<(Vec<Vec<f32>>, u64, &'static str)> {
