@@ -4,7 +4,8 @@
 //!
 //! * all OSes: no core dumps / crash dumps with job buffers.
 //! * Linux: `PR_SET_NO_NEW_PRIVS`, not dumpable, Landlock (read-only access to the model dir, the verified ONNX
-//!   Runtime pack dir and system library dirs, no writes anywhere), seccomp (no `socket` except AF_UNIX, no `execve`, no `ptrace`).
+//!   Runtime pack dir, system library dirs and `/proc/cpuinfo`, no writes anywhere; the NVIDIA device rules only for
+//!   CUDA jobs), seccomp (no `socket` except AF_UNIX, no `execve`, no `ptrace`).
 //! * Windows: no WER dialog / dump (`SetErrorMode`); network and file isolation come from the
 //!   AppContainer + Job Object set up by the parent.
 //! * macOS: no core dumps; isolation comes from the `sandbox-exec` profile set up by the parent.
@@ -51,7 +52,9 @@ fn landlock_restrict(model_dir: &Path) -> String {
     if let Some(pack) = pack_dir_from_env() {
         read_dirs.push(pack);
     }
-    for d in ["/usr/lib", "/usr/lib64", "/lib", "/lib64", "/etc/ld.so.cache", "/proc/self", "/sys/devices/system/cpu", "/sys/fs/cgroup"] {
+    // `/proc/cpuinfo`: ONNX Runtime's cpuinfo reads it to size its thread pool; without it every CPU job ran ~17%
+    // slower and logged "Error in cpuinfo" (measured with bge-m3, T-328). Read-only, no per-process data.
+    for d in ["/usr/lib", "/usr/lib64", "/lib", "/lib64", "/etc/ld.so.cache", "/proc/self", "/sys/devices/system/cpu", "/sys/fs/cgroup", "/proc/cpuinfo"] {
         if Path::new(d).exists() {
             read_dirs.push(d.into());
         }
@@ -64,7 +67,7 @@ fn landlock_restrict(model_dir: &Path) -> String {
     // (CUDA_ERROR_OPERATING_SYSTEM). Write access below the runner's own task dir only: it covers
     // only this process's threads, never another process.
     let mut own_tasks: Vec<std::path::PathBuf> = vec![];
-    if cfg!(feature = "cuda") {
+    if cuda_allowed() {
         own_tasks.push("/proc/self/task".into());
         // the two procfs files libcuda reads at cuInit (without them cuInit fails with
         // CUDA_ERROR_OPERATING_SYSTEM). Single files, not /proc as a whole.
@@ -96,6 +99,16 @@ fn landlock_restrict(model_dir: &Path) -> String {
         Ok(s) => format!("{:?}", s.ruleset),
         Err(e) => format!("error: {e}"),
     }
+}
+
+/// The NVIDIA device rules apply to `cuda` builds (candle) and to ONNX Runtime jobs that got the Linux CUDA add-on
+/// pack with the GPU allowed ([`crate::accel::env_pack_accel`]). Every other job keeps no GPU access.
+#[cfg(target_os = "linux")]
+fn cuda_allowed() -> bool {
+    cfg!(feature = "cuda")
+        || (pack_dir_from_env().is_some()
+            && crate::accel::env_pack_accel() == Some("cuda")
+            && std::env::var(crate::accel::FORCE_CPU_ENV).as_deref() != Ok("1"))
 }
 
 /// The pack directory pool-core passed to this runner (`crate::accel::PACK_ENV`), if it is an absolute directory.

@@ -17,7 +17,7 @@ const ok = (c, m) => { if (!c) { bad++; console.log("FAIL", m); } };
 const desktop = { windows: "windows-x86_64", macos: "macos-aarch64", linux: "linux-x86_64" };
 for (const [os, target] of Object.entries(desktop)) {
   const file = path.join(tauri, `tauri.${os}.conf.json`);
-  const want = table.packs.filter((p) => p.target === target).flatMap((p) => p.files.map((f) => `backends/${p.dir}/${f.name}`)).sort();
+  const want = table.packs.filter((p) => p.target === target && !p.optional).flatMap((p) => p.files.map((f) => `backends/${p.dir}/${f.name}`)).sort();
   ok(want.length > 0, `${target}: no runtime pack pinned`);
   ok(fs.existsSync(file), `${file} missing`);
   if (!fs.existsSync(file)) continue;
@@ -38,8 +38,19 @@ for (const p of table.packs) {
   ok(p.files.some((f) => f.name === p.library), `${p.target}: library ${p.library} not among the files`);
   for (const f of p.files) {
     ok(/^[0-9a-f]{64}$/.test(f.sha256), `${p.target}/${f.name}: bad pin`);
-    ok(!!f.nuget !== !!f.vendored, `${p.target}/${f.name}: needs exactly one source (nuget or vendored)`);
+    ok([f.nuget, f.vendored, f.pypi].filter(Boolean).length === 1, `${p.target}/${f.name}: needs exactly one source (nuget, pypi or vendored)`);
     if (f.nuget) ok(/^[a-z0-9.]+$/.test(f.nuget.id) && /^\d+\.\d+\.\d+$/.test(f.nuget.version), `${p.target}/${f.name}: bad nuget source`);
+    if (f.pypi) {
+      const w = f.pypi;
+      ok(/^nvidia-[a-z0-9-]+$/.test(w.name) && /^\d+(\.\d+)+$/.test(w.version), `${p.target}/${f.name}: bad pypi source`);
+      ok(w.wheel.startsWith(`${w.name.replace(/-/g, "_")}-${w.version}-`) && w.wheel.endsWith(".whl"), `${p.target}/${f.name}: wheel ${w.wheel} is not ${w.name} ${w.version}`);
+      ok(w.path.endsWith(`/${f.name}`), `${p.target}/${f.name}: path ${w.path}`);
+    }
+  }
+  // an optional pack is an accelerator add-on of a bundled base pack, never bundled itself
+  if (p.optional) {
+    ok(!!p.accel, `${p.target}/${p.dir}: an optional pack names its accelerator`);
+    ok(table.packs.some((b) => b.target === p.target && b.runtime === p.runtime && !b.optional), `${p.target}/${p.dir}: no base pack`);
   }
 }
 

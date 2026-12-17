@@ -122,7 +122,8 @@ impl Config {
     }
 
     /// Where to look for the ONNX Runtime pack. Windows: `None` when the GPU path is off (its pack is the DirectML
-    /// build). macOS and Linux: always, because their pack is CPU-only.
+    /// build). macOS and Linux: always (their base pack is CPU-only). Linux: the optional CUDA add-on (`ort-cuda`)
+    /// instead of the base pack when the GPU setting is on, an NVIDIA driver is present and the add-on verifies.
     pub fn ort_pack_dir(&self) -> Option<PathBuf> {
         if cfg!(windows) && !self.use_gpu {
             return None;
@@ -131,6 +132,13 @@ impl Config {
             return Some(p.clone());
         }
         let exe = std::env::current_exe().ok()?;
+        if cfg!(target_os = "linux") && self.use_gpu && nvidia_driver_present() {
+            if let Some(cuda) = pool_runner::accel::ort_accel_pack("cuda") {
+                if let Some(p) = default_pack_dirs(&exe, &cuda.dir).into_iter().find(|p| pool_runner::accel::verify_pack(p).is_ok()) {
+                    return Some(p);
+                }
+            }
+        }
         let dir = &pool_runner::accel::ort_pack()?.dir;
         // the first candidate whose files match the pins; else the first that exists (refused later, with a log line)
         let dirs = default_pack_dirs(&exe, dir);
@@ -152,6 +160,13 @@ impl Config {
 /// Product name of the app, as the bundler uses it for the Linux resource directory (`tauri.conf.json`
 /// `productName`; a pool-app test keeps the two equal).
 pub const PRODUCT_NAME: &str = "Vouch Compute";
+
+/// Linux: an NVIDIA driver is loaded (native: `/proc/driver/nvidia`; WSL2: the driver's `libcuda` under
+/// `/usr/lib/wsl/lib`). Only decides whether the CUDA add-on is worth passing; the runner still falls back to the CPU
+/// provider when CUDA does not start.
+fn nvidia_driver_present() -> bool {
+    Path::new("/proc/driver/nvidia/version").exists() || Path::new("/usr/lib/wsl/lib/libcuda.so.1").exists()
+}
 
 /// Where the installed app keeps a runtime pack `backends/<dir>`, relative to the agent binary (bundled next to the app
 /// binary), in the order tried. Every file is still checked against its pin before use.

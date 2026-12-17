@@ -36,7 +36,7 @@ trap cleanup EXIT
 # "<dir>/<name> <sha256>" per pinned file of the target
 pins="$(node -e '
   const t = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
-  for (const p of t.packs.filter((p) => p.target === process.argv[2])) for (const f of p.files) console.log(`${p.dir}/${f.name} ${f.sha256}`);
+  for (const p of t.packs.filter((p) => p.target === process.argv[2] && !p.optional)) for (const f of p.files) console.log(`${p.dir}/${f.name} ${f.sha256}`);
 ' "$packs_json" "$target")"
 product="$(node -p 'require(process.argv[1]).productName' "$client/pool-app/src-tauri/tauri.conf.json")"
 [ -n "$pins" ] || { echo "release pack check: no runtime pack pinned for $target"; exit 0; }

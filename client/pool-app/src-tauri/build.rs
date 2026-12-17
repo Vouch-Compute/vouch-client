@@ -29,6 +29,7 @@ fn sidecars_only_under_tauri_cli() {
 ///   do not run) and runtime-packs.mjs replaces it.
 /// * Release builds (`POOL_RELEASE=1`): every pinned file must be present with its pinned SHA-256; a missing file, a
 ///   placeholder or any other mismatch fails the build, so no release bundle ships without the exact pinned pack.
+/// * `optional` packs (the Linux CUDA add-on) are not bundled and are skipped here.
 fn runtime_packs() {
     use sha2::{Digest, Sha256};
     let table = "../../crates/pool-runner/packs.json";
@@ -38,7 +39,7 @@ fn runtime_packs() {
     let target = format!("{os}-{arch}");
     let doc: serde_json::Value = serde_json::from_str(&fs::read_to_string(table).expect("read packs.json")).expect("packs.json parses");
     let release = env::var("POOL_RELEASE").as_deref() == Ok("1");
-    for pack in doc["packs"].as_array().expect("packs array").iter().filter(|p| p["target"] == target.as_str()) {
+    for pack in doc["packs"].as_array().expect("packs array").iter().filter(|p| p["target"] == target.as_str() && p["optional"] != true) {
         let dir = PathBuf::from("backends").join(pack["dir"].as_str().expect("pack dir"));
         fs::create_dir_all(&dir).unwrap();
         for f in pack["files"].as_array().expect("pack files") {

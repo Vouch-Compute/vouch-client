@@ -41,6 +41,7 @@ impl Default for Pooling {
 /// Which ONNX Runtime provider ran the job (reported as the backend; diagnostic, never billed).
 pub const BACKEND_DIRECTML: &str = "onnxruntime-directml";
 pub const BACKEND_CPU: &str = "onnxruntime-cpu";
+pub const BACKEND_CUDA: &str = "onnxruntime-cuda";
 
 /// External weight files handed to ONNX Runtime from memory: (name as the graph refers to it, bytes).
 type External = [(String, &'static [u8])];
@@ -53,7 +54,8 @@ fn builder(external: &External) -> ort::Result<ort::session::builder::SessionBui
     Ok(b)
 }
 
-/// Build the session: DirectML when the pinned pack loaded, the CPU provider otherwise (or if DirectML fails).
+/// Build the session: DirectML (Windows) or CUDA (Linux with the CUDA add-on pack) when the GPU may be used, the CPU
+/// provider otherwise (or if the GPU provider fails).
 fn session(model: &[u8], external: &External, gpu: bool) -> anyhow::Result<(Session, &'static str)> {
     #[cfg(windows)]
     if gpu {
@@ -67,6 +69,20 @@ fn session(model: &[u8], external: &External, gpu: bool) -> anyhow::Result<(Sess
         match built {
             Ok(s) => return Ok((s, BACKEND_DIRECTML)),
             Err(e) => eprintln!("DirectML unavailable, using the CPU provider: {e}"),
+        }
+    }
+    // Linux: NVIDIA GPUs through the CUDA execution provider, only with the CUDA add-on pack (`accel.rs`)
+    #[cfg(target_os = "linux")]
+    if gpu && crate::accel::env_pack_accel() == Some("cuda") {
+        use ort::execution_providers::CUDAExecutionProvider;
+        let built = builder(external)
+            .and_then(|b| b.with_execution_providers([CUDAExecutionProvider::default().build().error_on_failure()]))
+            .and_then(|b| b.commit_from_memory(model));
+        // ONNX Runtime has now opened its CUDA provider from the pack directory: it must be the hash-checked file
+        crate::accel::check_pack_mappings().map_err(|e| anyhow::anyhow!("{e}"))?;
+        match built {
+            Ok(s) => return Ok((s, BACKEND_CUDA)),
+            Err(e) => eprintln!("CUDA unavailable, using the CPU provider: {e}"),
         }
     }
     let _ = gpu;
