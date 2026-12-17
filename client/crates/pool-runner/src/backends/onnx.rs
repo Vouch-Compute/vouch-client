@@ -72,8 +72,10 @@ fn session(model: &[u8], external: &External, gpu: bool) -> anyhow::Result<(Sess
     // macOS, dev builds only: the CoreML provider as a measurement (`onnx_macos.rs`); never in release builds
     #[cfg(all(target_os = "macos", feature = "dev-trust"))]
     if let Some(ep) = super::onnx_macos::coreml_experiment() {
+        // Info: ONNX Runtime logs how many nodes CoreML took (the Mac speed check prints it)
         let built = builder(external)
             .and_then(super::onnx_macos::cpu_options)
+            .and_then(|b| b.with_log_level(ort::logging::LogLevel::Info))
             .and_then(|b| b.with_execution_providers([ep]))
             .and_then(|b| b.commit_from_memory(model));
         match built {

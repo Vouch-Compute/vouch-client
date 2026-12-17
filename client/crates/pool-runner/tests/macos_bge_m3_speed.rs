@@ -115,7 +115,7 @@ fn macos_bge_m3_speed() {
     let long: Vec<String> = (0..32).map(passage).collect();
     let report = |label: &str, r: &Run| -> f64 {
         let tokens = r.resp.units_device_milli.unwrap_or(0) as f64 / 1000.0;
-        let notes: Vec<&str> = r.stderr.lines().filter(|l| l.contains("T327") || l.contains("unavailable")).collect();
+        let notes: Vec<&str> = r.stderr.lines().filter(|l| l.contains("T327") || l.contains("unavailable") || l.contains("supported by CoreML")).collect();
         eprintln!(
             "{label}: ok={} backend={:?} tokens={tokens} wall {:.2} s = {:.1} tok/s cold | {}",
             r.resp.ok,
