@@ -1,5 +1,5 @@
 {
-  "about": "Pinned native runtime packs, one per runtime and target (`<os>-<arch>` as Rust's std::env::consts spells them). The single source of truth for the runner and the agent (checked at every job start, compiled into the binary), pool-app/scripts/runtime-packs.mjs (fetch and check) and pool-app/src-tauri/build.rs (release builds refuse a missing or mismatching file). `files` are in load order; `library` is the one the runtime is initialised from. A pin changes only with a signed app update. Sources: `nuget` = the official nuget.org package (id, version, path inside it); `vendored` = a file kept in this repository.",
+  "about": "Pinned native runtime packs, one per runtime and target (`<os>-<arch>` as Rust's std::env::consts spells them). The single source of truth for the runner and the agent (checked at every job start, compiled into the binary), pool-app/scripts/runtime-packs.mjs (fetch and check) and pool-app/src-tauri/build.rs (release builds refuse a missing or mismatching file). `files` are in load order; `library` is the one the runtime is initialised from. A pin changes only with a signed app update. Sources: `nuget` = the official nuget.org package (id, version, path inside it); `vendored` = a file kept in this repository; `pypi` = a wheel from the official pypi.org project (name, version, wheel file name, path inside it), used for NVIDIA's CUDA libraries. `accel` + `optional`: an accelerator add-on that is not bundled with the app (Linux CUDA); `by_runtime`: a pinned file the runtime opens itself from the pack directory (checked, not preloaded).",
   "packs": [
     {
       "runtime": "onnxruntime",
@@ -30,6 +30,27 @@
       "library": "libonnxruntime.so",
       "files": [
         { "name": "libonnxruntime.so", "sha256": "3da6146e14e7b8aaec625dde11d6114c7457c87a5f93d744897da8781e35c673", "nuget": { "id": "microsoft.ml.onnxruntime", "version": "1.22.0", "path": "runtimes/linux-x64/native/libonnxruntime.so" } }
+      ]
+    },
+    {
+      "runtime": "onnxruntime",
+      "target": "linux-x86_64",
+      "dir": "ort-cuda",
+      "accel": "cuda",
+      "optional": true,
+      "library": "libonnxruntime.so",
+      "files": [
+        { "name": "libcudart.so.12", "sha256": "c3a75b33af334a3486d197dbd1584a2985183ba4688d237a2be5f2f679329920", "pypi": { "name": "nvidia-cuda-runtime-cu12", "version": "12.8.90", "wheel": "nvidia_cuda_runtime_cu12-12.8.90-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", "path": "nvidia/cuda_runtime/lib/libcudart.so.12" } },
+        { "name": "libcublasLt.so.12", "sha256": "10b5e6631cf8115c661eb895ed1533826308b58f7956466f53d236a40c9b622c", "pypi": { "name": "nvidia-cublas-cu12", "version": "12.8.4.1", "wheel": "nvidia_cublas_cu12-12.8.4.1-py3-none-manylinux_2_27_x86_64.whl", "path": "nvidia/cublas/lib/libcublasLt.so.12" } },
+        { "name": "libcublas.so.12", "sha256": "031ce6c2cbfbb9468f040527cab5c599069ce5609e73e28f87503881063eac21", "pypi": { "name": "nvidia-cublas-cu12", "version": "12.8.4.1", "wheel": "nvidia_cublas_cu12-12.8.4.1-py3-none-manylinux_2_27_x86_64.whl", "path": "nvidia/cublas/lib/libcublas.so.12" } },
+        { "name": "libcurand.so.10", "sha256": "f9bea038a2703b721571fd45a299a898141fd8cb264a5912635c95116f5960fe", "pypi": { "name": "nvidia-curand-cu12", "version": "10.3.9.90", "wheel": "nvidia_curand_cu12-10.3.9.90-py3-none-manylinux_2_27_x86_64.whl", "path": "nvidia/curand/lib/libcurand.so.10" } },
+        { "name": "libcufft.so.11", "sha256": "5c912146449614f9d73ebd1a5cb604242da6b819d94ba5b4a99272a0649f3761", "pypi": { "name": "nvidia-cufft-cu12", "version": "11.3.3.83", "wheel": "nvidia_cufft_cu12-11.3.3.83-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", "path": "nvidia/cufft/lib/libcufft.so.11" } },
+        { "name": "libnvrtc.so.12", "sha256": "43731e24cd89e3749826304f304e8aa11fbecf1188715271b1f5018d6212b5e6", "pypi": { "name": "nvidia-cuda-nvrtc-cu12", "version": "12.8.93", "wheel": "nvidia_cuda_nvrtc_cu12-12.8.93-py3-none-manylinux2010_x86_64.manylinux_2_12_x86_64.whl", "path": "nvidia/cuda_nvrtc/lib/libnvrtc.so.12" } },
+        { "name": "libcudnn_graph.so.9", "sha256": "787c955dce49091ead850e4536666594095ea9f92a8a08879d8ddad466674657", "pypi": { "name": "nvidia-cudnn-cu12", "version": "9.10.2.21", "wheel": "nvidia_cudnn_cu12-9.10.2.21-py3-none-manylinux_2_27_x86_64.whl", "path": "nvidia/cudnn/lib/libcudnn_graph.so.9" } },
+        { "name": "libcudnn.so.9", "sha256": "3b68ea689be647bce63cb3c2d9edb589add415405a7e9f296d69ca029cae0b8b", "pypi": { "name": "nvidia-cudnn-cu12", "version": "9.10.2.21", "wheel": "nvidia_cudnn_cu12-9.10.2.21-py3-none-manylinux_2_27_x86_64.whl", "path": "nvidia/cudnn/lib/libcudnn.so.9" } },
+        { "name": "libonnxruntime_providers_shared.so", "sha256": "ebbfc73b7da61d56eba58cb3eb76caa6dcba8b3026f1d75626bb580ffe3cb69b", "nuget": { "id": "microsoft.ml.onnxruntime.gpu.linux", "version": "1.22.0", "path": "runtimes/linux-x64/native/libonnxruntime_providers_shared.so" } },
+        { "name": "libonnxruntime.so", "sha256": "5ede9537894434c221de73323aa1f644967afeed6569fd570ea356a366e98ecd", "nuget": { "id": "microsoft.ml.onnxruntime.gpu.linux", "version": "1.22.0", "path": "runtimes/linux-x64/native/libonnxruntime.so" } },
+        { "name": "libonnxruntime_providers_cuda.so", "sha256": "937e28f8d3fca43c77be9afa6795b6b600fe5bc6c97ba4e513fe05f0ee22a546", "nuget": { "id": "microsoft.ml.onnxruntime.gpu.linux", "version": "1.22.0", "path": "runtimes/linux-x64/native/libonnxruntime_providers_cuda.so" }, "by_runtime": true }
       ]
     }
   ]
