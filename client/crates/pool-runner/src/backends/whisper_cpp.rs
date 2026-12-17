@@ -7,6 +7,10 @@ use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextPar
 
 use crate::bundle::VerifiedBundle;
 
+/// The backend label: whisper.cpp always runs on the CPU here (`use_gpu` is switched off below), so the label
+/// cannot hide a Metal or Vulkan run from vault's backend rules (vault refuses Metal labels until it allows them).
+pub const BACKEND: &str = "whisper.cpp-cpu";
+
 /// Returns `(language used, segments)`. `language_hint` is a Whisper code (`super::whisper_language`); when
 /// whisper.cpp knows it, auto-detection is skipped.
 #[allow(clippy::type_complexity)]
@@ -15,7 +19,9 @@ pub fn transcribe(
     pcm: &[f32],
     language_hint: Option<&str>,
 ) -> anyhow::Result<(Option<String>, Vec<(f64, f64, String)>)> {
-    let ctx = WhisperContext::new_from_buffer_with_params(bundle.file("model.gguf")?, WhisperContextParameters::default())
+    let mut ctx_params = WhisperContextParameters::default();
+    ctx_params.use_gpu(false);
+    let ctx = WhisperContext::new_from_buffer_with_params(bundle.file("model.gguf")?, ctx_params)
         .map_err(|e| anyhow::anyhow!("whisper init: {e:?}"))?;
     let mut state = ctx.create_state().map_err(|e| anyhow::anyhow!("whisper state: {e:?}"))?;
     let hint = language_hint.filter(|h| whisper_rs::get_lang_id(h).is_some());

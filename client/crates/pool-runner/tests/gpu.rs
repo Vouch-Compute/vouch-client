@@ -55,6 +55,7 @@ fn run(fx: &testutil::BundleFixture, inputs: &[String], pack: Option<&PathBuf>, 
         input_format: pool_proto::EMBED_BATCH_FORMAT.into(),
         max_output_bytes: 256 << 20,
         language: None,
+        warm: false,
     };
     let mut readable = vec![fx.dir.path().to_path_buf()];
     let mut env = vec![];

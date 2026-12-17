@@ -92,6 +92,9 @@ pub struct ResultClaims {
     pub t_start: u64,
     pub t_end: u64,
     pub units_device: Option<u64>,
+    /// The runner backend that produced the output (`onnxruntime-cpu`, ...; node protocol 1.3.0, optional). vault
+    /// judges a job only against a benchmark profile measured on the same backend.
+    pub backend: Option<String>,
 }
 
 impl ResultClaims {
@@ -105,13 +108,14 @@ impl ResultClaims {
             .uint("t_start", self.t_start)
             .uint("t_end", self.t_end)
             .opt_uint("units_device", self.units_device)
+            .opt_text("backend", self.backend.as_deref())
             .build()
     }
     pub fn from_value(v: &Value) -> Result<Self, Error> {
         let r = MapReader::new(
             v,
             &["type", "job_id", "lease_id", "model_hash", "input_sha256", "output_sha256", "t_start", "t_end"],
-            &["units_device"],
+            &["units_device", "backend"],
         )?;
         r.expect_type(t::RESULT_CLAIMS)?;
         Ok(Self {
@@ -123,6 +127,7 @@ impl ResultClaims {
             t_start: r.uint("t_start")?,
             t_end: r.uint("t_end")?,
             units_device: r.opt_uint("units_device")?,
+            backend: r.opt_text("backend")?,
         })
     }
 }
@@ -245,6 +250,8 @@ pub struct BenchmarkResult {
     pub t_end: u64,
     pub segments: Vec<BenchmarkSegment>,
     pub hw_claims: HwClaims,
+    /// The runner backend the benchmark ran on (node protocol 1.3.0, optional; CR-T232-01). Not `hw_claims.backend`.
+    pub backend: Option<String>,
 }
 
 impl BenchmarkResult {
@@ -271,13 +278,14 @@ impl BenchmarkResult {
             .uint("t_end", self.t_end)
             .value("segments", Value::Array(segs))
             .value("hw_claims", self.hw_claims.to_value())
+            .opt_text("backend", self.backend.as_deref())
             .build()
     }
     pub fn from_value(v: &Value) -> Result<Self, Error> {
         let r = MapReader::new(
             v,
             &["type", "benchmark_id", "device_key_id", "nonce", "workload_sha256", "t_start", "t_end", "segments", "hw_claims"],
-            &[],
+            &["backend"],
         )?;
         r.expect_type(t::BENCHMARK_RESULT)?;
         let mut segments = Vec::new();
@@ -303,6 +311,7 @@ impl BenchmarkResult {
             t_end: r.uint("t_end")?,
             segments,
             hw_claims: HwClaims::from_value(r.map("hw_claims")?)?,
+            backend: r.opt_text("backend")?,
         })
     }
 }
