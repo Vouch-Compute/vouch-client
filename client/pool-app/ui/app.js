@@ -165,12 +165,12 @@ const pilotHtml = (s) => (isPilot(s) ? `${icon("info")}<span>${tx("pilot.banner"
 function backendLabel(b) {
   if (!b) return t("hw.backend.none");
   if (b === "onnxruntime-directml") return t("hw.backend.directml");
-  if (b === "candle-cuda") return t("hw.backend.cuda");
+  if (b === "candle-cuda" || b === "onnxruntime-cuda") return t("hw.backend.cuda");
   if (b === "candle-metal") return t("hw.backend.metal");
   if (b.endsWith("-cpu") || b === "onnxruntime") return t("hw.backend.cpu");
   return b;
 }
-const isAccelerated = (b) => b === "onnxruntime-directml" || b === "candle-cuda" || b === "candle-metal";
+const isAccelerated = (b) => b === "onnxruntime-directml" || b === "onnxruntime-cuda" || b === "candle-cuda" || b === "candle-metal";
 
 function hardwareHtml(hw, backend, keyStorage) {
   const h = hw || {};
