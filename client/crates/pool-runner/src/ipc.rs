@@ -2,6 +2,8 @@
 //!
 //! parent -> child (stdin):  frame(RunRequest JSON) frame(input bytes), then EOF
 //! child -> parent (stdout): frame(RunResponse JSON) frame(output bytes)
+//! With `RunRequest.warm`, the parent may send further frame(input bytes) after each answer, one at a time, and gets
+//! one answer per input; EOF ends the process.
 //! frame = u32 little-endian length + bytes. Nothing touches the disk.
 
 use std::io::{self, Read, Write};
@@ -28,6 +30,10 @@ pub struct RunRequest {
     /// Optional BCP 47 transcription hint from the signed `LeaseEnvelope` (node protocol 1.1.0).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub language: Option<String>,
+    /// Warm runner: after each answer, wait for the next input frame on the same model until stdin ends. Without it
+    /// the runner answers one input and exits (the one-job protocol above).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub warm: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
@@ -40,6 +46,10 @@ pub struct RunResponse {
     /// Diagnostic only (never billed): audio milliseconds or tokens x 1000.
     pub units_device_milli: Option<u64>,
     pub backend: Option<String>,
+    /// Milliseconds of the model call alone (no bundle check, runtime load or session build); absent when the
+    /// backend cannot separate them. The agent's job timing claim (CR-T314-01).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub infer_ms: Option<u64>,
 }
 
 impl RunResponse {

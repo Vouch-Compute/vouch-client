@@ -36,7 +36,7 @@ use crate::jobs::{JobError, JobTracker, LeaseTicket, NodeIdentity};
 use crate::lease::{self, LeaseError, NonceBook};
 use crate::platform::Readings;
 use crate::registry::Registry;
-use crate::runner_client::{Preempt, RunError, RunnerClient};
+use crate::runner_client::{Preempt, RunError, RunMode, RunnerClient};
 use crate::status::{BenchProgress, Connection, CurrentJob, Measured, MeasuredPerformance, Meter, StatusHub};
 
 pub const HELLO_DEADLINE: Duration = Duration::from_secs(10);
@@ -619,11 +619,17 @@ pub async fn run(deps: Arc<Deps>, mut ws: WebSocketStream<Conn>, edge: Option<Ed
                 if d.preempts() || matches!(d, Decision::Pause(PauseReason::Thermal | PauseReason::OnBattery | PauseReason::BatteryLow)) {
                     fire_all(&current, &bench);
                 }
+                if !matches!(d, Decision::Run) && current.is_none() && bench.is_none() {
+                    // a paused device keeps no model loaded (memory, GPU memory). A pre-empted run stops the warm
+                    // runner itself; a run that goes on through this pause keeps it, and the idle timeout ends it.
+                    deps.runner.warm.release();
+                }
                 let _ = send(&mut sink, &mut out, heartbeat(&deps, current.is_some())).await;
             }
             _ = &mut reauth => { fire_all(&current, &bench); return SessionEnd::Reconnect(Some(Duration::from_secs(0))); }
             _ = stop_rx.changed() => {
                 fire_all(&current, &bench);
+                deps.runner.warm.release();
                 let _ = sink.send(Message::Close(None)).await;
                 return SessionEnd::Stopped;
             }
@@ -715,6 +721,24 @@ pub fn check_runner_output(shape: &OutputShape, model_id: &str, format: &str, ou
     Ok(())
 }
 
+/// The `t_start` of a job's timing claim: `t_end` minus the runner's model-call time (at least 1 ms), never before the
+/// run started; the run's own start when the runner did not measure it.
+pub fn job_t_start(run_start: u64, t_end: u64, infer_ms: Option<u64>) -> u64 {
+    match infer_ms {
+        Some(ms) => t_end.saturating_sub(ms.max(1)).max(run_start).min(t_end.saturating_sub(1)),
+        None => run_start,
+    }
+}
+
+/// How paid jobs run: a fresh process each, until vault approves warm runners across jobs (CR-T328-01).
+fn job_mode() -> RunMode {
+    if crate::runner_client::WARM_PAID_JOBS {
+        RunMode::Warm
+    } else {
+        RunMode::OneJob
+    }
+}
+
 async fn run_job(deps: Arc<Deps>, t: LeaseTicket, preempt: Preempt, tx: mpsc::Sender<Event>) {
     let started = now_ms();
     let abandon = |reason: pb::AbandonReason| {
@@ -740,7 +764,7 @@ async fn run_job(deps: Arc<Deps>, t: LeaseTicket, preempt: Preempt, tx: mpsc::Se
         let shape = output_shape(&t.envelope, &input);
         let t_start = now_ms();
         let language = t.envelope.language.as_deref();
-        let out = match deps.runner.run(&deps.keyset.raw, &model, &t.envelope.input_format, input, language, preempt.clone()).await {
+        let out = match deps.runner.run(&deps.keyset.raw, &model, &t.envelope.input_format, input, language, preempt.clone(), job_mode()).await {
             Ok(o) => o,
             Err(RunError::Preempted) => return abandon(pb::AbandonReason::Preempted),
             Err(RunError::BundleInvalid(e)) => {
@@ -768,6 +792,10 @@ async fn run_job(deps: Arc<Deps>, t: LeaseTicket, preempt: Preempt, tx: mpsc::Se
             s.backend = out.backend.clone();
         });
         let t_end = now_ms();
+        // CR-T314-01: the claim covers the inference window only, as the reference worker's does, so start-up (the
+        // runner process, the bundle check, the model load) does not count against this device's rate. The runner
+        // measured the model call; without that figure the whole run counts, as before.
+        let t_start = job_t_start(t_start, t_end, out.infer_ms);
         if preempt.fired() {
             return abandon(pb::AbandonReason::Preempted);
         }
@@ -794,6 +822,7 @@ async fn run_job(deps: Arc<Deps>, t: LeaseTicket, preempt: Preempt, tx: mpsc::Se
             t_start,
             t_end,
             units_device: out.units_device_milli,
+            backend: out.backend.clone(),
         };
         match cose::sign1(&claims.to_value(), deps.key.as_ref()) {
             Ok(sig) => NB::Result(pb::Result { job_id: t.job_id.clone(), lease_id: t.lease_id.clone(), result_sig: sig }),
@@ -964,7 +993,8 @@ async fn run_bench(deps: Arc<Deps>, job: BenchJob, preempt: Preempt, tx: mpsc::S
     });
     let slice_ms = (job.duration_s * 1000).div_ceil(BENCHMARK_SEGMENTS).max(1);
     let (d, j, p) = (&*deps, &job, preempt.clone());
-    let run = move || d.runner.run(&d.keyset.raw, &j.model, &j.model.manifest.input_format, j.bundle.clone(), None, p.clone());
+    // one warm runner for the whole window: the model is loaded once, before the warm-up run ends and the window starts
+    let run = move || d.runner.run(&d.keyset.raw, &j.model, &j.model.manifest.input_format, j.bundle.clone(), None, p.clone(), RunMode::Warm);
     let out = bench_loop(slice_ms, unit, &preempt, run, |n, measured, backend| {
         deps.status.update(|s| {
             if let Some(b) = &mut s.benchmark {
@@ -979,6 +1009,10 @@ async fn run_bench(deps: Arc<Deps>, job: BenchJob, preempt: Preempt, tx: mpsc::S
         });
     })
     .await;
+    // the benchmark's warm runner is not kept for paid jobs (they run one process each): free its memory and GPU now
+    if !crate::runner_client::WARM_PAID_JOBS {
+        deps.runner.warm.release();
+    }
     let body = if out.completed {
         let r = BenchmarkResult {
             benchmark_id: id.clone(),
@@ -988,7 +1022,10 @@ async fn run_bench(deps: Arc<Deps>, job: BenchJob, preempt: Preempt, tx: mpsc::S
             t_start: out.t_start,
             t_end: now_ms().max(out.t_start + slice_ms * BENCHMARK_SEGMENTS),
             segments: out.segments.clone(),
-            hw_claims: crate::platform::hw_claims(),
+            // the runtime that really ran the benchmark, in both places (hw_claims.backend used to be a fixed
+            // "candle-cpu"; vault reads the top-level claim, CR-T232-01)
+            hw_claims: pool_proto::objects::HwClaims { backend: out.backend.clone(), ..crate::platform::hw_claims() },
+            backend: out.backend.clone(),
         };
         cose::sign1(&r.to_value(), deps.key.as_ref())
             .ok()
@@ -1114,7 +1151,7 @@ mod bench_loop_tests {
     const RUN_MS: u64 = 30;
 
     fn output() -> Result<RunOutput, RunError> {
-        Ok(RunOutput { output: b"[0.1]".to_vec(), format: "embeddings".into(), units_device_milli: Some(1000), backend: Some("cpu".into()), sandbox: pool_sandbox::SandboxLevel::None })
+        Ok(RunOutput { output: b"[0.1]".to_vec(), format: "embeddings".into(), units_device_milli: Some(1000), backend: Some("cpu".into()), sandbox: pool_sandbox::SandboxLevel::None, infer_ms: Some(1) })
     }
 
     /// The benchmark code never reads the power slider and never sleeps: `run_bench` and `bench_loop` take nothing
@@ -1234,5 +1271,23 @@ mod edge_binding_tests {
     fn the_binding_is_never_all_zero() {
         let e = edge_from_upgrade("api.vouchcompute.com", true, Some(RAY)).unwrap().unwrap();
         assert_ne!(e.value(), [0u8; 32]);
+    }
+}
+
+#[cfg(test)]
+mod job_timing_tests {
+    use super::job_t_start;
+
+    /// CR-T314-01: the claim is the model call only, inside the run, and at least 1 ms long.
+    #[test]
+    fn claim_covers_the_inference_window() {
+        // a 30 s run whose model call took 120 ms
+        assert_eq!(job_t_start(1_000_000, 1_030_000, Some(120)), 1_029_880);
+        // a 0 ms figure still gives a 1 ms window
+        assert_eq!(job_t_start(1_000_000, 1_030_000, Some(0)), 1_029_999);
+        // never before the run started, whatever the runner says
+        assert_eq!(job_t_start(1_000_000, 1_030_000, Some(90_000)), 1_000_000);
+        // no figure (whisper.cpp): the whole run, as before
+        assert_eq!(job_t_start(1_000_000, 1_030_000, None), 1_000_000);
     }
 }

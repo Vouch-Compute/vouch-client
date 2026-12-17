@@ -28,6 +28,7 @@ fn run(fx: &testutil::BundleFixture, format: &str, input: &[u8], force_cpu: bool
         input_format: format.into(),
         max_output_bytes: 256 << 20,
         language: Some("en".into()),
+        warm: false,
     };
     let mut env = vec![];
     if force_cpu {

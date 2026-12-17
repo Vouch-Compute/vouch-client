@@ -56,6 +56,7 @@ fn run(fx: &testutil::BundleFixture, inputs: &[String], pack: &Path) -> (RunResp
         input_format: pool_proto::EMBED_BATCH_FORMAT.into(),
         max_output_bytes: 16 << 20,
         language: None,
+        warm: false,
     };
     let env = vec![
         (pool_runner::accel::PACK_ENV.to_string(), pack.to_string_lossy().into_owned()),

@@ -117,7 +117,8 @@ if (/href=|https?:|vouchcompute\.com/.test(signin)) fail("the sign-in line must 
 }
 
 // 5b. the backend that ran the last job: label and "Accelerated" badge (Metal on Apple silicon, macOS)
-for (const [b, label, accel] of [["candle-metal", "Graphics card (Metal)", true], ["candle-cuda", "Graphics card (CUDA)", true],
+for (const [b, label, accel] of [["candle-metal", "Graphics card (Metal)", true], ["candle-cuda", "Graphics card (CUDA)", true], ["onnxruntime-cuda", "Graphics card (CUDA)", true],
+  ["whisper.cpp-cpu", "Processor (CPU)", false],
   ["onnxruntime-directml", "Graphics card (DirectML)", true], ["candle-cpu", "Processor (CPU)", false]]) {
   const h = api.hardwareHtml({ gpu: "Apple M3 Pro", cpu: "Apple M3 Pro", ram_mb: 18432 }, b, "software");
   if (!h.includes(label)) fail(`backend label for ${b}`);

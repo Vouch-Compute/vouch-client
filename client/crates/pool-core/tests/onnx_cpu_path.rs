@@ -6,6 +6,7 @@
 //! 2. BenchmarkOffer (server-signed workload; the dev duration override shortens it) -> accepted -> a signed
 //!    BenchmarkResult with exactly 20 segments -> BenchmarkReceipt RECEIVED.
 //! 3. Offer -> Accept -> LeaseGrant -> Result: the embeddings match the engine reference worker's.
+//!    Benchmark and job run on the warm runner (one sandboxed process keeps the model loaded) and sign the backend.
 //! 4. The app's view: the runtime that ran (`onnxruntime-cpu`), and the speed the app measured during the benchmark
 //!    (tokens per second, marked as received by the server), kept in `state.json` across a restart.
 //!
@@ -224,6 +225,10 @@ async fn script(ws: WebSocket, m: Arc<Mock>) -> Result<String, String> {
     if b.workload_sha256 != sha256(&wbytes) || b.segments.len() != 20 || b.device_key_id != c.device_key_id {
         return Err(format!("benchmark result wrong: {b:?}"));
     }
+    // CR-T232-01: the runner backend is signed into the result (not the hard-coded hw_claims.backend)
+    if b.backend.as_deref() != Some("onnxruntime-cpu") {
+        return Err(format!("benchmark result names backend {:?}, want onnxruntime-cpu", b.backend));
+    }
     hub.send(SB::BenchmarkReceipt(pb::BenchmarkReceipt { benchmark_id: w.benchmark_id.clone(), status: pb::ReceiptStatus::Received as i32 })).await?;
 
     // 3. a paid job on the same pack
@@ -267,7 +272,7 @@ async fn script(ws: WebSocket, m: Arc<Mock>) -> Result<String, String> {
     let s = cose::verify_sign1(&res.result_sig, &device_key, ot::RESULT_CLAIMS).map_err(|e| format!("result sig: {e}"))?;
     let rc = ResultClaims::from_value(&s.claims).map_err(|e| e.to_string())?;
     let stored = m.output.lock().unwrap().clone().ok_or("no output stored")?;
-    if rc.job_id != job_id || rc.output_sha256 != sha256(&stored) || rc.model_hash != c.model_hash {
+    if rc.job_id != job_id || rc.output_sha256 != sha256(&stored) || rc.model_hash != c.model_hash || rc.backend.as_deref() != Some("onnxruntime-cpu") {
         return Err(format!("result claims wrong: {rc:?}"));
     }
     let doc: serde_json::Value = serde_json::from_slice(&stored).map_err(|e| e.to_string())?;

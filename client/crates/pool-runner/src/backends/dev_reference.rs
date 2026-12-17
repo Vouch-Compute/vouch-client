@@ -103,7 +103,7 @@ fn run_instant(bundle: &VerifiedBundle, input: &[u8], language: Option<&str>) ->
             [(0.0, duration_milli as f64 / 1000.0, text)],
             duration_milli as f64 / 1000.0,
         );
-        return Ok(Output { bytes: t.to_json(), format: pool_proto::TRANSCRIPT_FORMAT, units_device_milli: duration_milli, backend: "dev-reference" });
+        return Ok(Output { bytes: t.to_json(), format: pool_proto::TRANSCRIPT_FORMAT, units_device_milli: duration_milli, backend: "dev-reference", infer_ms: None });
     }
     let dim = config(bundle)
         .and_then(|c| c.get("dim").and_then(|d| d.as_u64()))
@@ -113,7 +113,7 @@ fn run_instant(bundle: &VerifiedBundle, input: &[u8], language: Option<&str>) ->
     let vectors: Vec<Vec<f64>> = inputs.iter().map(|s| ref_embed(s, dim)).collect();
     let bytes = encode_embed_result(&m.model_id, dim, &vectors).map_err(|e| BackendError::Runtime(e.to_string()))?;
     let words: u64 = inputs.iter().map(|s| s.split_whitespace().count() as u64).sum();
-    Ok(Output { bytes, format: pool_proto::EMBED_RESULT_FORMAT, units_device_milli: words * 1000, backend: "dev-reference" })
+    Ok(Output { bytes, format: pool_proto::EMBED_RESULT_FORMAT, units_device_milli: words * 1000, backend: "dev-reference", infer_ms: None })
 }
 
 #[cfg(test)]

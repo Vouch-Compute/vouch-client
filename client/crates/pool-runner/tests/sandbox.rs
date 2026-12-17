@@ -124,6 +124,7 @@ fn run_job_lang(
         input_format: input_format.into(),
         max_output_bytes: 16 << 20,
         language: language.map(str::to_string),
+        warm: false,
     };
     let cfg = SandboxConfig { readable_dirs: vec![fx.dir.path().to_path_buf()], ..Default::default() };
     let args = vec!["run".to_string()];
@@ -265,4 +266,41 @@ fn sandboxed_runner_rejects_tampered_bundle_and_non_canonical_input() {
     std::fs::write(&p, w).unwrap();
     let (resp, _, _) = run_job(&fx, pool_proto::EMBED_BATCH_FORMAT, br#"{"inputs":["a"]}"#, true);
     assert_eq!(resp.error_code.as_deref(), Some("bundle_invalid"), "{resp:?}");
+}
+
+/// A warm request (`RunRequest.warm`) on a runtime that cannot keep its model (candle here; only ONNX Runtime
+/// embeddings can) still gets exactly one answer: an input rejected before the model loads does not end the process,
+/// the first real answer does, with exit code 0. The ONNX Runtime reuse path is checked with a pinned pack in
+/// pool-core's `onnx_cpu_path` (benchmark on the warm runner).
+#[test]
+fn warm_request_on_a_runtime_without_reuse_answers_once() {
+    let fx = testutil::bundle_fixture(&testutil::tiny_bert_files());
+    let req = RunRequest {
+        keyset_b64: pool_proto::keys::b64(&fx.keyset),
+        manifest_b64: pool_proto::keys::b64(&fx.manifest_cose),
+        expected_model_hash_hex: hex::encode(fx.model_hash),
+        model_dir: fx.dir.path().to_string_lossy().into(),
+        input_format: pool_proto::EMBED_BATCH_FORMAT.into(),
+        max_output_bytes: 16 << 20,
+        language: None,
+        warm: true,
+    };
+    let cfg = SandboxConfig { readable_dirs: vec![fx.dir.path().to_path_buf()], ..Default::default() };
+    let mut s = spawn_sandboxed(&runner(), &["run".to_string()], &cfg).expect("spawn");
+    write_frame(&mut s.stdin, &serde_json::to_vec(&req).unwrap()).unwrap();
+    let mut ask = |input: &[u8]| -> (RunResponse, Vec<u8>) {
+        write_frame(&mut s.stdin, input).unwrap();
+        s.stdin.flush().unwrap();
+        let resp: RunResponse = serde_json::from_slice(&read_frame(&mut s.stdout, 1 << 20).unwrap()).unwrap();
+        (resp, read_frame(&mut s.stdout, 64 << 20).unwrap())
+    };
+    let (bad, _) = ask(b"not json");
+    assert_eq!(bad.error_code.as_deref(), Some("input_rejected"), "{bad:?}");
+    let (a, out_a) = ask(br#"{"inputs":["hello world","we pay for verified work only"]}"#);
+    assert!(a.ok, "the process goes on after a rejected input: {a:?}");
+    assert!(a.infer_ms.is_some(), "the runner reports its model-call time: {a:?}");
+    let v: serde_json::Value = serde_json::from_slice(&out_a).unwrap();
+    assert_eq!(v["embeddings"].as_array().unwrap().len(), 2);
+    assert!(read_frame(&mut s.stdout, 1 << 20).is_err(), "no further answer: the process ended after its one answer");
+    assert_eq!(s.process.wait().unwrap(), 0);
 }

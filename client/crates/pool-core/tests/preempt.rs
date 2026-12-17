@@ -32,7 +32,7 @@ async fn running_job_is_killed_within_five_seconds() {
         model_hash: fx.model_hash,
         dir: fx.dir.path().to_path_buf(),
     };
-    let runner = RunnerClient { exe: runner_exe(), memory_limit_bytes: 4 << 30, ort_pack_dir: None, metal_gpu: false };
+    let runner = RunnerClient { exe: runner_exe(), memory_limit_bytes: 4 << 30, ort_pack_dir: None, metal_gpu: false, warm: Default::default() };
     // 10 minutes of audio: far longer than the time until pre-emption
     let audio = pool_runner::testutil::flac_tone(10 * 60 * 1000);
     let p = Preempt::default();
@@ -45,7 +45,7 @@ async fn running_job_is_killed_within_five_seconds() {
         p2.fire();
     });
     let started = Instant::now();
-    let r = runner.run(&fx.keyset, &model, pool_proto::CANONICAL_AUDIO_FORMAT, audio, Some("en"), p).await;
+    let r = runner.run(&fx.keyset, &model, pool_proto::CANONICAL_AUDIO_FORMAT, audio, Some("en"), p, pool_core::runner_client::RunMode::OneJob).await;
     let fired = fired_at.lock().unwrap().expect("job finished before pre-emption fired; make it longer");
     let release = fired.elapsed();
     eprintln!("job ran {:?}, released {:?} after pre-emption", started.elapsed(), release);
