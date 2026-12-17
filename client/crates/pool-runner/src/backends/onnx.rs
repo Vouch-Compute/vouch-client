@@ -69,8 +69,26 @@ fn session(model: &[u8], external: &External, gpu: bool) -> anyhow::Result<(Sess
             Err(e) => eprintln!("DirectML unavailable, using the CPU provider: {e}"),
         }
     }
+    // macOS, dev builds only: the CoreML provider as a measurement (`onnx_macos.rs`); never in release builds
+    #[cfg(all(target_os = "macos", feature = "dev-trust"))]
+    if let Some(ep) = super::onnx_macos::coreml_experiment() {
+        // Info: ONNX Runtime logs how many nodes CoreML took (the Mac speed check prints it)
+        let built = builder(external)
+            .and_then(super::onnx_macos::cpu_options)
+            .and_then(|b| b.with_log_level(ort::logging::LogLevel::Info))
+            .and_then(|b| b.with_execution_providers([ep]))
+            .and_then(|b| b.commit_from_memory(model));
+        match built {
+            Ok(s) => return Ok((s, super::onnx_macos::BACKEND_COREML)),
+            Err(e) => eprintln!("CoreML unavailable, using the CPU provider: {e}"),
+        }
+    }
     let _ = gpu;
-    Ok((builder(external)?.commit_from_memory(model)?, BACKEND_CPU))
+    let b = builder(external)?;
+    // macOS: a performance-core thread pool without spinning (`onnx_macos.rs`); same outputs
+    #[cfg(target_os = "macos")]
+    let b = super::onnx_macos::cpu_options(b)?;
+    Ok((b.commit_from_memory(model)?, BACKEND_CPU))
 }
 
 pub fn embed(bundle: &mut VerifiedBundle, inputs: &[String]) -> anyhow::Result<(Vec<Vec<f32>>, u64, &'static str)> {

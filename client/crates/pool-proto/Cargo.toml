@@ -28,6 +28,12 @@ zeroize = "1"
 serde.workspace = true
 serde_json.workspace = true
 
+# Apple silicon: sha2 0.10 hashes in portable software code on aarch64 unless `asm` is on (x86_64 gets SHA-NI without
+# it). `asm` selects its ARMv8 SHA-256 code, detected at run time with a software fallback; the hashes are the same.
+# Every job hashes its whole bundle (2.27 GB for bge-m3), which took ~5 s per run on an M3 Pro in software.
+[target.'cfg(all(target_os = "macos", target_arch = "aarch64"))'.dependencies]
+sha2 = { workspace = true, features = ["asm"] }
+
 [build-dependencies]
 prost-build.workspace = true
 protoc-bin-vendored.workspace = true

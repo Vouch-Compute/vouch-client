@@ -206,6 +206,10 @@ jobs:
           node pool-app/scripts/runtime-packs.mjs --check
       - name: bge-m3 stand-in in the sandboxed runner, CPU
         run: cargo test -p pool-runner --features onnx --test onnx_xlmr -- --nocapture
+      # Apple silicon: the CPU provider's thread pool is sized to the performance cores (onnx_macos.rs)
+      - name: macOS ONNX Runtime CPU settings
+        if: runner.os == 'macOS'
+        run: cargo test -p pool-runner --features onnx --lib onnx_macos -- --nocapture
       # The test binary is run directly: `cargo test` would re-link pool-runner and drop the signature, which is how
       # this step passed for a runner that macOS 27 refuses in the app ("different Team IDs").
       - name: Same, runner signed as in the app bundle (ad hoc, hardened runtime, app entitlements)
