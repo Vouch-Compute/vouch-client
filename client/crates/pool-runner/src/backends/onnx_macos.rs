@@ -10,8 +10,47 @@
 //!
 //! Neither setting changes an output: MLAS splits the rows and columns of a product across threads, never the
 //! reduction, so every thread count gives the same bytes.
+//!
+//! **CoreML (GPU / Neural Engine): a dev-build measurement only.** The pinned osx-arm64 library already contains
+//! ONNX Runtime's CoreML execution provider. It is not used by release builds: CoreML compiles the converted model
+//! into a directory on disk (the job sandbox allows no writes), recompiles it in every new process unless it may keep
+//! a cache (a cache written by a job is a tampering path for later jobs), and runs on the GPU or Neural Engine, which
+//! vault's Metal review rules cover. Dev builds can switch it on with [`COREML_ENV`] to measure it on a Mac, outside
+//! the sandbox (`tests/macos_bge_m3_speed.rs`).
 
 use ort::session::builder::SessionBuilder;
+
+/// The backend label of a session with the CoreML provider (vault must treat it as an Apple GPU backend).
+pub const BACKEND_COREML: &str = "onnxruntime-coreml";
+
+/// Dev builds only: `gpu` (CPU and GPU), `ane` (CPU and Neural Engine) or `all` adds the CoreML provider.
+#[cfg(feature = "dev-trust")]
+pub const COREML_ENV: &str = "POOL_ORT_MAC_COREML";
+/// Dev builds only: a directory where CoreML may keep its compiled model between processes.
+#[cfg(feature = "dev-trust")]
+pub const COREML_CACHE_ENV: &str = "POOL_ORT_MAC_COREML_CACHE";
+
+/// Dev builds only: the CoreML provider [`COREML_ENV`] asks for, or `None`. MLProgram format (Core ML 5), dynamic
+/// shapes, subgraphs allowed; ops CoreML cannot take stay on the CPU provider.
+#[cfg(feature = "dev-trust")]
+pub fn coreml_experiment() -> Option<ort::execution_providers::ExecutionProviderDispatch> {
+    use ort::execution_providers::coreml::{CoreMLComputeUnits, CoreMLModelFormat};
+    use ort::execution_providers::CoreMLExecutionProvider;
+    let units = match std::env::var(COREML_ENV).ok()?.as_str() {
+        "gpu" => CoreMLComputeUnits::CPUAndGPU,
+        "ane" => CoreMLComputeUnits::CPUAndNeuralEngine,
+        "all" => CoreMLComputeUnits::All,
+        _ => return None,
+    };
+    let mut ep = CoreMLExecutionProvider::default()
+        .with_model_format(CoreMLModelFormat::MLProgram)
+        .with_compute_units(units)
+        .with_subgraphs(true);
+    if let Ok(dir) = std::env::var(COREML_CACHE_ENV) {
+        ep = ep.with_model_cache_dir(dir);
+    }
+    Some(ep.build().error_on_failure())
+}
 
 /// Dev builds only: `default` keeps ONNX Runtime's own thread count, a number sets it, for side-by-side measurements
 /// on a Mac (see the T-328 owner checklist). Release builds (no `dev-trust`) never read it.

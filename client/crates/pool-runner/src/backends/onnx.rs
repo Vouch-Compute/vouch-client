@@ -69,6 +69,18 @@ fn session(model: &[u8], external: &External, gpu: bool) -> anyhow::Result<(Sess
             Err(e) => eprintln!("DirectML unavailable, using the CPU provider: {e}"),
         }
     }
+    // macOS, dev builds only: the CoreML provider as a measurement (`onnx_macos.rs`); never in release builds
+    #[cfg(all(target_os = "macos", feature = "dev-trust"))]
+    if let Some(ep) = super::onnx_macos::coreml_experiment() {
+        let built = builder(external)
+            .and_then(super::onnx_macos::cpu_options)
+            .and_then(|b| b.with_execution_providers([ep]))
+            .and_then(|b| b.commit_from_memory(model));
+        match built {
+            Ok(s) => return Ok((s, super::onnx_macos::BACKEND_COREML)),
+            Err(e) => eprintln!("CoreML unavailable, using the CPU provider: {e}"),
+        }
+    }
     let _ = gpu;
     let b = builder(external)?;
     // macOS: a performance-core thread pool without spinning (`onnx_macos.rs`); same outputs
