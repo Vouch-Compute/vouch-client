@@ -4,7 +4,7 @@
 //!
 //! * all OSes: no core dumps / crash dumps with job buffers.
 //! * Linux: `PR_SET_NO_NEW_PRIVS`, not dumpable, Landlock (read-only access to the model dir, the verified ONNX
-//!   Runtime pack dir and system library dirs, no writes anywhere), seccomp (no `socket` except AF_UNIX, no `execve`, no `ptrace`).
+//!   Runtime pack dir, system library dirs and `/proc/cpuinfo`, no writes anywhere), seccomp (no `socket` except AF_UNIX, no `execve`, no `ptrace`).
 //! * Windows: no WER dialog / dump (`SetErrorMode`); network and file isolation come from the
 //!   AppContainer + Job Object set up by the parent.
 //! * macOS: no core dumps; isolation comes from the `sandbox-exec` profile set up by the parent.
@@ -51,7 +51,9 @@ fn landlock_restrict(model_dir: &Path) -> String {
     if let Some(pack) = pack_dir_from_env() {
         read_dirs.push(pack);
     }
-    for d in ["/usr/lib", "/usr/lib64", "/lib", "/lib64", "/etc/ld.so.cache", "/proc/self", "/sys/devices/system/cpu", "/sys/fs/cgroup"] {
+    // `/proc/cpuinfo`: ONNX Runtime's cpuinfo reads it to size its thread pool; without it every CPU job ran ~17%
+    // slower and logged "Error in cpuinfo" (measured with bge-m3, T-328). Read-only, no per-process data.
+    for d in ["/usr/lib", "/usr/lib64", "/lib", "/lib64", "/etc/ld.so.cache", "/proc/self", "/sys/devices/system/cpu", "/sys/fs/cgroup", "/proc/cpuinfo"] {
         if Path::new(d).exists() {
             read_dirs.push(d.into());
         }
