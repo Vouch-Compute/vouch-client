@@ -35,6 +35,22 @@
       "noneAvailable": "没有可用的更新",
       "rejected": "更新未被接受：{detail}",
       "refused": "已拒绝此更新：{detail}"
+    },
+    "uninstall": {
+      "notFound": "在应用文件夹中找不到卸载程序。请改为在 Windows 设置中卸载 Vouch Compute。",
+      "failed": "无法开始卸载：{detail}"
     }
+  },
+  "uninstallDialog": {
+    "title": "卸载 Vouch Compute",
+    "message": "这会从您的账户中移除这台电脑，并删除其下载的 AI 模型、日志和设置。应用将关闭，此操作无法撤销。",
+    "confirm": "立即卸载",
+    "cancel": "取消"
+  },
+  "installer": {
+    "stillRunning": "Vouch Compute 代理程序仍在运行且无法停止，因此安装无法继续。请重试，或重新启动计算机后再次运行安装程序。",
+    "leftoverDeleteByHand": "Vouch Compute 已卸载，但其部分文件无法删除。请重新启动计算机，然后删除此文件夹：\n\n{path}",
+    "keepData": "保留已下载的 AI 模型和设置，以便重新安装",
+    "deleteData": "同时删除应用数据和设备密钥"
   }
 }

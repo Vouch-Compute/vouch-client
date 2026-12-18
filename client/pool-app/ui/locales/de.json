@@ -49,7 +49,8 @@
     "signedOut": {
       "title": "Abgemeldet",
       "sub": "Melden Sie sich an, damit dieser Computer verifizierte Arbeit übernehmen kann.",
-      "authFailed": "Dieses Gerät wurde nicht erkannt. Melden Sie sich erneut an, um es neu zu registrieren."
+      "authFailed": "Dieses Gerät wurde nicht erkannt. Melden Sie sich erneut an, um es neu zu registrieren.",
+      "removed": "Dieses Gerät wurde aus Ihrem Konto entfernt. Melden Sie sich erneut an, um diesen Computer als neues Gerät hinzuzufügen."
     },
     "offline": {
       "title": "Offline",
@@ -595,6 +596,18 @@
       "title": "Dieses Gerät entfernen",
       "text": "Entfernt diesen Computer aus Ihrem Konto und löscht seinen Schlüssel. Die Einnahmen bleiben in Ihrem Konto. Das kann nicht rückgängig gemacht werden; bei einer erneuten Registrierung wird es ein neues Gerät.",
       "confirmLabel": "Geben Sie zur Bestätigung {word} ein"
+    },
+    "uninstall": {
+      "title": "Vouch Compute deinstallieren",
+      "windows": "Öffnet das Windows-Deinstallationsprogramm. Es beendet Vouch Compute, entfernt diesen Computer aus Ihrem Konto und löscht die App mit ihren heruntergeladenen KI-Modellen, Protokollen und Einstellungen. Sie können die Modelle und Einstellungen für eine spätere Neuinstallation behalten.",
+      "macos": "Beendet Vouch Compute, entfernt diesen Computer aus Ihrem Konto, löscht die heruntergeladenen KI-Modelle, Protokolle, Einstellungen und den Autostart-Eintrag und legt die App in den Papierkorb.",
+      "appimage": "Beendet Vouch Compute, entfernt diesen Computer aus Ihrem Konto und löscht die heruntergeladenen KI-Modelle, Protokolle, Einstellungen, den Autostart-Eintrag und die App-Datei.",
+      "package": "Beendet Vouch Compute, entfernt diesen Computer aus Ihrem Konto und löscht die heruntergeladenen KI-Modelle, Protokolle, Einstellungen und den Autostart-Eintrag. Entfernen Sie danach das Programm mit Ihrer Paketverwaltung: {command}",
+      "earnings": "Die Einnahmen bleiben in Ihrem Konto. Wenn Sie Vouch Compute erneut installieren, wird dieser Computer als neues Gerät registriert.",
+      "confirm": "Vouch Compute jetzt deinstallieren? Die App wird geschlossen, und das kann nicht rückgängig gemacht werden.",
+      "now": "Jetzt deinstallieren",
+      "cancel": "Abbrechen",
+      "started": "Vouch Compute wird deinstalliert…"
     }
   },
   "toast": {

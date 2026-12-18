@@ -35,6 +35,22 @@
       "noneAvailable": "No hay ninguna actualización disponible",
       "rejected": "Se rechazó la actualización: {detail}",
       "refused": "Se denegó la actualización: {detail}"
+    },
+    "uninstall": {
+      "notFound": "No se encontró el desinstalador en la carpeta de la app. Desinstala Vouch Compute desde la configuración de Windows.",
+      "failed": "No se pudo iniciar la desinstalación: {detail}"
     }
+  },
+  "uninstallDialog": {
+    "title": "Desinstalar Vouch Compute",
+    "message": "Esto quita este equipo de tu cuenta y borra sus modelos de IA descargados, registros y ajustes. La app se cerrará y no se puede deshacer.",
+    "confirm": "Desinstalar ahora",
+    "cancel": "Cancelar"
+  },
+  "installer": {
+    "stillRunning": "El agente de Vouch Compute sigue en ejecución y no se pudo detener, así que la instalación no puede continuar. Vuelve a intentarlo, o reinicia el equipo y ejecuta de nuevo el instalador.",
+    "leftoverDeleteByHand": "Se desinstaló Vouch Compute, pero algunos de sus archivos no se pudieron eliminar. Reinicia el equipo y, después, elimina esta carpeta:\n\n{path}",
+    "keepData": "Conservar los modelos de IA y los ajustes para reinstalar",
+    "deleteData": "Borrar también los datos y la clave del dispositivo"
   }
 }

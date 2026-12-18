@@ -142,7 +142,12 @@ if (JSON.stringify([...INDEX.matchAll(/<script src="([^"]+)" defer><\/script>/g)
 const SRC = path.join(__dirname, "..", "src-tauri", "src");
 const RUST = fs.readdirSync(SRC).filter((f) => f.endsWith(".rs")).map((f) => fs.readFileSync(path.join(SRC, f), "utf8")).join("\n");
 for (const k of uiKeys) if (!APP_JS.includes(`"${k}"`) && !INDEX.includes(`"${k}"`) && !INDEX.includes(`:${k}`)) fail(`ui key ${k} is not used in app.js or index.html`);
-for (const k of nativeKeys) if (!RUST.includes(`"${k}"`)) fail(`native key ${k} is not used in src-tauri/src`);
+// installer.* messages are used by the Windows installer hooks (generated block, checked by nsis-hooks.test.js)
+const HOOKS = fs.readFileSync(path.join(__dirname, "..", "src-tauri", "windows", "hooks.nsh"), "utf8");
+for (const k of nativeKeys) {
+  const used = k.startsWith("installer.") ? HOOKS.includes(`!insertmacro VOUCH_TEXT_${k.slice(10)} `) : RUST.includes(`"${k}"`);
+  if (!used) fail(`native key ${k} is not used in ${k.startsWith("installer.") ? "src-tauri/windows/hooks.nsh" : "src-tauri/src"}`);
+}
 const CORE_RS = fs.readFileSync(path.join(SRC, "core_client.rs"), "utf8");
 const AGENT_METHODS = new Set([...CORE_RS.slice(CORE_RS.indexOf("pub const ALLOWED")).split("];")[0].matchAll(/"([^"]+)"/g)].map((m) => m[1]));
 const KEYISH = /"((?:[a-z][A-Za-z0-9]*)(?:\.[a-z][A-Za-z0-9]*)+)"/g;

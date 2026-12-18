@@ -10,6 +10,7 @@ mod i18n;
 #[cfg(test)]
 mod ipc_review;
 mod links;
+mod uninstall;
 mod update_policy;
 mod updater;
 
@@ -54,10 +55,21 @@ async fn open_link(app: AppHandle, kind: String) -> Result<(), String> {
     app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())
 }
 
-/// The app's build channel: dev builds show a permanent "DEV BUILD" marker.
+/// The app's build channel (dev builds show a permanent "DEV BUILD" marker) and how this copy was installed, for
+/// the text of "Uninstall Vouch Compute".
 #[tauri::command]
 fn build_info() -> Value {
-    updater::info()
+    let mut v = updater::info();
+    v["uninstall"] = Value::from(uninstall::kind());
+    v
+}
+
+/// "Uninstall Vouch Compute" (Settings): asks for a native confirmation (macOS, Linux; Windows shows the uninstaller's
+/// own window), then starts the uninstall for this OS and quits the app. `false`: the user cancelled. Takes nothing
+/// from the page; see `uninstall.rs`. Not async: Tauri runs it on the main thread, where the dialog must run.
+#[tauri::command]
+fn uninstall_app(app: AppHandle) -> Result<bool, String> {
+    uninstall::start(&app)
 }
 
 #[tauri::command]
@@ -158,7 +170,8 @@ fn main() {
             autostart_get,
             autostart_set,
             set_locale,
-            i18n_messages
+            i18n_messages,
+            uninstall_app
         ])
         .setup(|app| {
             // the window starts hidden (tauri.conf.json); show it unless the login item started the app

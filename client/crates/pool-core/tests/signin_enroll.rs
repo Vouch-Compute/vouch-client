@@ -165,6 +165,31 @@ async fn replace_existing_device() {
     assert_eq!(v.registered.lock().unwrap().as_ref().unwrap()["replaces_device_id"], old);
 }
 
+/// T-336: an owner node (or a device the server marks `replaceable: false`) on the same OS is never offered as "this is a
+/// reinstall": the server would refuse it with `replace_not_confirmed`. With no candidate left the computer registers
+/// as a new device at once, without the question.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn devices_that_cannot_be_replaced_are_not_offered() {
+    let os = pool_core::platform::os_name();
+    let listed = json!({"data": [
+        {"device_id": "1b0e8f0e-5c3a-4b52-9b8e-1f2a3b4c5d6e", "name": "Owner node", "os": os, "status": "active", "owner_node": true},
+        {"device_id": "2b0e8f0e-5c3a-4b52-9b8e-1f2a3b4c5d6e", "name": "Locked", "os": os, "status": "active", "replaceable": false},
+        {"device_id": "3b0e8f0e-5c3a-4b52-9b8e-1f2a3b4c5d6e", "name": "Gaming PC", "os": os, "status": "active", "owner_node": false, "replaceable": true},
+    ]});
+    let c = pool_core::agent::replace_candidates_from(&listed, os);
+    assert_eq!(c.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["Gaming PC"]);
+
+    let data = tempfile::tempdir().unwrap();
+    let (v, url) = spawn_vault().await;
+    *v.listed.lock().unwrap() = listed["data"].as_array().unwrap()[..2].to_vec();
+    let agent = new_agent(data.path(), &url);
+    consent(&agent, true).await;
+    agent.signin_start().await.unwrap();
+    let s = wait_signin(&agent, |s| matches!(s, SignIn::Done | SignIn::ChooseReplace { .. })).await;
+    assert_eq!(s, SignIn::Done, "no question when nothing can be replaced");
+    assert!(v.registered.lock().unwrap().as_ref().unwrap().get("replaces_device_id").is_none(), "registered as a new device");
+}
+
 /// Pause / resume / self-revoke are exact device-key-signed DeviceControl maps; a replayed control is refused
 /// by the server; self-revoke wipes the device key (the sealed software key file; the TPM key in the TPM test) and the
 /// device-link token.

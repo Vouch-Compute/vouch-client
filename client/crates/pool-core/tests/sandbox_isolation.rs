@@ -200,6 +200,7 @@ fn only_reviewed_code_writes_files() {
         ("pool-core/src/identity/software.rs", "sealed software device key"),
         ("pool-core/src/main.rs", "logs/core.log (no job data is logged: see the robustness test disk audit)"),
         ("pool-core/src/registry.rs", "the vault-signed model cache"),
+        ("pool-core/src/uninstall.rs", "uninstall: vouch-compute-uninstall.log in the temp folder (steps and errors only: no keys, tokens or job data)"),
         ("pool-runner/src/accel.rs", "no write: OpenOptions only for a read-only O_NOFOLLOW open of the runtime pack files (Linux)"),
         ("pool-runner/src/probe.rs", "sandbox self-test write attempts"),
         ("pool-runner/src/testutil.rs", "test fixtures"),

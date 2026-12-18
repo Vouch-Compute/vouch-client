@@ -36,7 +36,7 @@ fn invoke_handler_lists_exactly_the_reviewed_commands() {
     let end = start + MAIN_RS[start..].find(']').unwrap();
     let mut cmds: Vec<&str> = MAIN_RS[start..end].split(',').map(str::trim).filter(|s| !s.is_empty()).collect();
     cmds.sort();
-    assert_eq!(cmds, ["autostart_get", "autostart_set", "build_info", "check_update", "core", "ensure_core", "i18n_messages", "install_update", "open_link", "set_locale"]);
+    assert_eq!(cmds, ["autostart_get", "autostart_set", "build_info", "check_update", "core", "ensure_core", "i18n_messages", "install_update", "open_link", "set_locale", "uninstall_app"]);
     // nothing takes a path, a URL or a shell command from the page
     for c in &cmds {
         let sig = MAIN_RS.find(&format!("fn {c}(")).map(|i| &MAIN_RS[i..i + MAIN_RS[i..].find('{').unwrap()]).unwrap();
@@ -71,7 +71,7 @@ fn core_proxy_allow_list_matches_the_agent() {
     for (i, _) in APP_JS.match_indices("invoke(\"") {
         let rest = &APP_JS[i + 8..];
         let c = &rest[..rest.find('"').unwrap()];
-        assert!(["core", "ensure_core", "open_link", "build_info", "check_update", "install_update", "autostart_get", "autostart_set", "set_locale", "i18n_messages"].contains(&c), "{c}");
+        assert!(["core", "ensure_core", "open_link", "build_info", "check_update", "install_update", "autostart_get", "autostart_set", "set_locale", "i18n_messages", "uninstall_app"].contains(&c), "{c}");
     }
 }
 
@@ -115,6 +115,27 @@ fn csp_is_strict() {
     for w in c["app"]["windows"].as_array().unwrap() {
         assert!(w.get("url").is_none() || w["url"].as_str().unwrap().starts_with("index"), "remote window url");
     }
+}
+
+/// "Uninstall Vouch Compute" takes nothing from the page: the program it starts is fixed (the uninstaller or the agent
+/// next to the app binary), and so are its arguments.
+#[test]
+fn uninstall_command_takes_no_input_from_the_page() {
+    assert!(MAIN_RS.contains("fn uninstall_app(app: AppHandle) -> Result<bool, String>"), "reviewed signature changed");
+    let src = include_str!("uninstall.rs");
+    for bad in ["PathBuf::from(&", "params", "Value"] {
+        assert!(!src.contains(bad), "uninstall.rs uses {bad}");
+    }
+    assert!(APP_JS.contains("invoke(\"uninstall_app\")") && !APP_JS.contains("invoke(\"uninstall_app\", "), "the page passes no arguments");
+    // macOS and Linux: the native confirmation comes first, from Rust, before anything is started (vault R2, T-330)
+    let start = &src[src.find("pub fn start(").unwrap()..];
+    let (confirm, spawn) = (start.find("if !confirm(app)").expect("start() must confirm"), start.find("spawn(app").unwrap());
+    assert!(confirm < spawn, "the confirmation must come before the helper starts");
+    assert!(!MAIN_RS.contains("async fn uninstall_app"), "the dialog runs on the main thread: keep the command sync");
+    // the page gets no dialog permission and no dialog plugin
+    let caps = include_str!("../capabilities/default.json");
+    assert!(!caps.contains("dialog"), "the page must not get a dialog permission");
+    assert!(!MAIN_RS.contains("tauri_plugin_dialog"), "no dialog plugin: the dialog is shown from Rust only");
 }
 
 /// The locale commands take a language tag only, and anything outside the registry becomes English: the page can

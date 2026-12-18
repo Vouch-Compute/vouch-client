@@ -30,6 +30,7 @@ pub mod registry;
 pub mod runner_client;
 pub mod session;
 pub mod status;
+pub mod uninstall;
 pub mod vault;
 
 /// The version shown to the user and in the log: the package version, or `<version>-test.<sha>` for a test build

@@ -35,6 +35,22 @@
       "noneAvailable": "Aucune mise à jour disponible",
       "rejected": "La mise à jour a été rejetée\u00a0: {detail}",
       "refused": "La mise à jour a été refusée\u00a0: {detail}"
+    },
+    "uninstall": {
+      "notFound": "Le programme de désinstallation est introuvable dans le dossier de l’application. Désinstallez plutôt Vouch Compute depuis les paramètres de Windows.",
+      "failed": "Impossible de lancer la désinstallation\u00a0: {detail}"
     }
+  },
+  "uninstallDialog": {
+    "title": "Désinstaller Vouch Compute",
+    "message": "Cette action retire cet ordinateur de votre compte et supprime ses modèles d’IA téléchargés, ses journaux et ses réglages. L’application se ferme et cette action est irréversible.",
+    "confirm": "Désinstaller maintenant",
+    "cancel": "Annuler"
+  },
+  "installer": {
+    "stillRunning": "L’agent Vouch Compute est toujours en cours d’exécution et n’a pas pu être arrêté\u00a0: l’installation ne peut donc pas continuer. Réessayez, ou redémarrez l’ordinateur et relancez le programme d’installation.",
+    "leftoverDeleteByHand": "Vouch Compute a été désinstallé, mais certains de ses fichiers n’ont pas pu être supprimés. Redémarrez l’ordinateur, puis supprimez ce dossier\u00a0:\n\n{path}",
+    "keepData": "Garder les modèles d’IA et les réglages pour réinstaller",
+    "deleteData": "Supprimer aussi les données et la clé de l’appareil"
   }
 }

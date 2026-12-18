@@ -7,7 +7,7 @@ const { I18N, uiMessages, useLocale, loadSection } = require("./ui-loader.js");
 globalThis.document = { documentElement: {} };
 
 const names = ["heroState", "pilotHtml", "estimateHtml", "earningsHtml", "walletHtml", "deviceHeadHtml", "deviceStateText", "hardwareHtml", "legalAcceptHtml", "signinTermsHtml",
-  "consentHtml", "benchHtml", "duration", "reliabilityHtml", "stepsHtml", "noticesHtml", "clockHtml", "heroActionHtml", "controlsHtml",
+  "consentHtml", "benchHtml", "duration", "uninstallHtml", "reliabilityHtml", "stepsHtml", "noticesHtml", "clockHtml", "heroActionHtml", "controlsHtml",
   "scheduleSummary", "languageHtml", "daysText", "perfHtml", "measuredText", "enrollStepHtml"];
 const api = loadSection("// ---- pure (start)", "// ---- pure (end)", names);
 const keys = Object.keys(I18N.flatten(uiMessages("en")));
@@ -22,7 +22,7 @@ const snap = (status, extra) => ({ settings: { ...settings, ...(extra && extra.s
 
 const heroInputs = [
   null, { error: "agent not running" },
-  snap({ connection: "not_signed_in" }), snap({ connection: "auth_failed" }), snap({ connection: "offline", reconnect_in_s: 1 }),
+  snap({ connection: "not_signed_in" }), snap({ connection: "not_signed_in" }, { device_removed: true }), snap({ connection: "auth_failed" }), snap({ connection: "offline", reconnect_in_s: 1 }),
   snap({ connection: "offline", reconnect_in_s: 12 }), snap({ connection: "offline", connect_problem: "untrusted_keys" }), snap({ connection: "connecting" }), snap({ connection: "not_enrolled" }),
   snap({ connection: "update_required" }), snap({ connection: "revoked" }), snap({ job: { model_id: "whisper-small" } }), snap({ job: {} }),
   snap({ benchmark: { state: "running" } }), snap({ notices: { paused_by: "tally" } }), snap({ notices: { paused_by: "user" } }),
@@ -77,6 +77,9 @@ function render() {
   out.push(api.controlsHtml(settings), api.controlsHtml({ ...settings, schedule: [] }), api.controlsHtml(null));
   out.push(...api.scheduleSummary(settings.schedule), api.daysText(127), api.daysText(0), api.daysText(1));
   out.push(api.languageHtml(null, "tr", I18N.LOCALES), api.languageHtml("ar", "en", I18N.LOCALES));
+  for (const kind of ["windows", "macos", "appimage", "package"]) out.push(api.uninstallHtml(kind, false), api.uninstallHtml(kind, true));
+  if (api.uninstallHtml("unknown", false) !== "" || api.uninstallHtml(undefined, true) !== "") fail("uninstall card for an unknown install kind");
+  if (!api.uninstallHtml("package", false).includes("sudo apt remove vouch-compute")) fail("the package command stays as written");
   return out;
 }
 

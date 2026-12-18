@@ -1,0 +1,58 @@
+#!/bin/sh
+# Vouch Compute .deb, after the package is removed (T-330). dpkg passes "remove", "purge", "upgrade", ... .
+# * remove and purge: delete each user's "Start at sign-in" entry (~/.config/autostart/Vouch Compute.desktop) when it
+#   starts this package's program, which is gone now. An AppImage's entry is left alone.
+# * purge only: delete each user's app data (settings, sign-in token, device key, downloaded models, logs, the window's
+#   storage). A plain "remove" keeps it, as Debian packages do. The app's own "Uninstall Vouch Compute" (Settings) also
+#   removes this computer from the account before it deletes the data; purge cannot, since it runs without the user.
+#   Only the release app's data (com.vouchcompute.app): the .deb is a release package, and a release bundle must not
+#   name the dev bundle id (the release and test-build checks refuse it).
+#
+# This script runs as root, but everything under a home folder belongs to (and can be swapped by) that home's user:
+# ~/.config, ~/.local or ~/.cache can be a symlink to anywhere. So nothing under a home is touched as root: for each
+# home, the work runs as the home's owner (setpriv, no supplementary groups), who can only delete what they could
+# delete anyway. Homes owned by root (except /root itself) or by a system account are skipped.
+set -e
+
+homes() {
+  for h in /home/* /root; do
+    [ -d "$h" ] && [ ! -L "$h" ] && echo "$h"
+  done
+}
+
+# The per-home work, run as the home's owner: $1 = remove | purge, HOME = that home.
+# shellcheck disable=SC2016
+WORK='
+f="$HOME/.config/autostart/Vouch Compute.desktop"
+if [ -f "$f" ] && grep -q "/usr/bin/VouchCompute" "$f"; then
+  rm -f "$f"
+fi
+if [ "$1" = purge ]; then
+  rm -rf "$HOME/.local/share/com.vouchcompute.app" "$HOME/.config/com.vouchcompute.app" "$HOME/.cache/com.vouchcompute.app"
+fi
+'
+
+# Run $WORK for home $1 as its owner. root's own home is root's to clean; any other home must belong to a regular user
+# (uid 1000 to 59999), or it is skipped.
+as_owner() {
+  h=$1
+  uid=$(stat -c %u "$h") || return 0
+  gid=$(stat -c %g "$h") || return 0
+  if [ "$h" = /root ] && [ "$uid" = 0 ]; then
+    HOME=$h sh -c "$WORK" sh "$2" || true
+    return 0
+  fi
+  [ "$uid" -ge 1000 ] && [ "$uid" -lt 60000 ] || return 0
+  command -v setpriv >/dev/null 2>&1 || return 0
+  setpriv --reuid="$uid" --regid="$gid" --clear-groups -- \
+    env -i HOME="$h" PATH=/usr/bin:/bin sh -c "$WORK" sh "$2" || true
+}
+
+case "$1" in
+  remove | purge)
+    for h in $(homes); do
+      as_owner "$h" "$1"
+    done
+    ;;
+esac
+exit 0
