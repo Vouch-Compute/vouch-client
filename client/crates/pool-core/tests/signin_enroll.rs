@@ -5,7 +5,8 @@
 //!   nothing before the consent;
 //! * `DeviceControl`: exact deterministic closed map by the device's current key, `ts` within ±60 s, single-use
 //!   nonce (a replay is refused);
-//! * `RecoveryProof`, vouched key rotation, "Replace existing device", `409 hardware_in_use`;
+//! * `RecoveryProof`, vouched key rotation, "Replace existing device" (a refused one registers as a new device),
+//!   `409 hardware_in_use`;
 //! * weekly hardware reports that survive a restart.
 //!
 //! Also checks the app's token is never asked for wallet scopes.
@@ -166,7 +167,7 @@ async fn replace_existing_device() {
 }
 
 /// T-336: an owner node (or a device the server marks `replaceable: false`) on the same OS is never offered as "this is a
-/// reinstall": the server would refuse it with `replace_not_confirmed`. With no candidate left the computer registers
+/// reinstall": the server would refuse to let this computer replace it. With no candidate left the computer registers
 /// as a new device at once, without the question.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn devices_that_cannot_be_replaced_are_not_offered() {
@@ -188,6 +189,66 @@ async fn devices_that_cannot_be_replaced_are_not_offered() {
     let s = wait_signin(&agent, |s| matches!(s, SignIn::Done | SignIn::ChooseReplace { .. })).await;
     assert_eq!(s, SignIn::Done, "no question when nothing can be replaced");
     assert!(v.registered.lock().unwrap().as_ref().unwrap().get("replaces_device_id").is_none(), "registered as a new device");
+}
+
+/// T-338: the user picked an earlier device and the server refused the replacement (`409 conflict`, the hardware does not
+/// match; `404`, the device is gone). It is still this user's computer: it registers as a new device at once, with no
+/// question and no blocked screen, and nothing is saved that a restart would show again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_refused_replacement_registers_this_computer() {
+    for (status, code, chosen) in [(409, "conflict", "1b0e8f0e-5c3a-4b52-9b8e-1f2a3b4c5d6e"), (404, "not_found", "9b0e8f0e-5c3a-4b52-9b8e-1f2a3b4c5d6e")] {
+        let data = tempfile::tempdir().unwrap();
+        let (v, url) = spawn_vault().await;
+        *v.listed.lock().unwrap() =
+            vec![json!({"device_id": "1b0e8f0e-5c3a-4b52-9b8e-1f2a3b4c5d6e", "name": "Gaming PC", "os": pool_core::platform::os_name(), "status": "active"})];
+        *v.refuse_replace.lock().unwrap() = Some((status, code.into()));
+        let agent = new_agent(data.path(), &url);
+        consent(&agent, true).await;
+        agent.signin_start().await.unwrap();
+        wait_signin(&agent, |s| matches!(s, SignIn::ChooseReplace { .. })).await;
+        agent.continue_enrollment(Some(Some(chosen.into()))).await;
+        assert_eq!(agent.signin_state(), SignIn::Done, "{status} {code}");
+        assert!(agent.device_id().is_some());
+        assert_eq!(v.registrations.load(Ordering::SeqCst), 2, "the refused replacement, then one registration as a new device");
+        assert!(v.registered.lock().unwrap().as_ref().unwrap().get("replaces_device_id").is_none(), "registered as a new device");
+        assert!(agent.state_snapshot().enroll_stop.is_none());
+        assert!(v.problems.lock().unwrap().is_empty(), "{:?}", v.problems.lock().unwrap());
+    }
+}
+
+/// T-338: refusals that apply to any registration of this computer stop on the blocked screen as before (no second
+/// request), and the new-device fallback runs at most once per attempt: a refused fallback is an error, never a loop.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_new_device_fallback_is_limited() {
+    let old = "1b0e8f0e-5c3a-4b52-9b8e-1f2a3b4c5d6e";
+    let listed = vec![json!({"device_id": old, "name": "Gaming PC", "os": pool_core::platform::os_name(), "status": "active"})];
+    for code in ["hardware_in_use", "device_limit", "enrollment_refused"] {
+        let data = tempfile::tempdir().unwrap();
+        let (v, url) = spawn_vault().await;
+        *v.listed.lock().unwrap() = listed.clone();
+        *v.refuse_replace.lock().unwrap() = Some((if code == "device_limit" { 403 } else { 409 }, code.into()));
+        let agent = new_agent(data.path(), &url);
+        consent(&agent, true).await;
+        agent.signin_start().await.unwrap();
+        wait_signin(&agent, |s| matches!(s, SignIn::ChooseReplace { .. })).await;
+        agent.continue_enrollment(Some(Some(old.into()))).await;
+        assert!(matches!(agent.signin_state(), SignIn::Blocked { code: ref c, .. } if c == code), "{code}: {:?}", agent.signin_state());
+        assert_eq!(v.registrations.load(Ordering::SeqCst), 1, "{code}: no fallback");
+        assert!(agent.device_id().is_none());
+    }
+    // the server refuses the replacement and then the new registration too (409 conflict both times)
+    let data = tempfile::tempdir().unwrap();
+    let (v, url) = spawn_vault().await;
+    *v.listed.lock().unwrap() = listed;
+    let agent = new_agent(data.path(), &url);
+    consent(&agent, true).await;
+    agent.signin_start().await.unwrap();
+    wait_signin(&agent, |s| matches!(s, SignIn::ChooseReplace { .. })).await;
+    *v.refuse.lock().unwrap() = Some((409, "conflict".into()));
+    agent.continue_enrollment(Some(Some(old.into()))).await;
+    assert!(matches!(agent.signin_state(), SignIn::Error { .. }), "{:?}", agent.signin_state());
+    assert_eq!(v.registrations.load(Ordering::SeqCst), 2, "one fallback, no loop");
+    assert!(agent.state_snapshot().enroll_stop.is_none(), "nothing saved for the next start");
 }
 
 /// Pause / resume / self-revoke are exact device-key-signed DeviceControl maps; a replayed control is refused

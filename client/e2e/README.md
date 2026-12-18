@@ -40,6 +40,8 @@ The steps, in order (each builds on the one before):
 | reinstall-over-leftovers-device-active | the 0.2.1 uninstaller's leftovers: the reinstall reconnects the same device, no new registration |
 | reinstall-over-leftovers-device-removed | T-336: the server says the leftover device was removed: signed out with the note (en, ar), identity forgotten, models kept, no AuthFailed loop |
 | sign-in-again-blocked-then-registered | a refused registration (hardware in use) shows the blocked screen (en, ar); trying again registers |
+| reinstall-saved-refusal-registers-on-its-own | T-338, the owner's reinstall: an older build's saved refused replacement (signed in, no device, `enroll_stop = replace_not_confirmed`, setup done), an owner node and the uninstalled device revoked, replacements refused with 409 conflict: the start registers this computer as a new device with no question, refusal or click; the refusal is cleared on disk |
+| refused-replacement-registers-this-computer | T-338: the chosen earlier computer is refused by the server (409 conflict): registered as a new device at once, no blocked screen, nothing saved |
 | expired-sign-in | the device keeps working, the refused sign-in is dropped once, not retried in a loop |
 | uninstall-confirm-screen | Settings > Uninstall asks first (en, ar); cancel keeps the app |
 | uninstall-delete | program, data, registry, login item and processes gone; Windows: the device removed from the account |

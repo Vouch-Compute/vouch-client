@@ -36,6 +36,9 @@ pub struct V {
     pub listed: Mutex<Vec<J>>,
     /// a forced `POST /v1/devices` refusal: (status, code)
     pub refuse: Mutex<Option<(u16, String)>>,
+    /// a forced refusal of a `POST /v1/devices` that names `replaces_device_id` only: (status, code), e.g. vault's
+    /// `409 conflict` "The replaced device does not match this machine"
+    pub refuse_replace: Mutex<Option<(u16, String)>>,
     pub control_nonces: Mutex<HashSet<Vec<u8>>>,
     pub controls: Mutex<Vec<(String, Vec<u8>)>>,
     pub hw_reports: AtomicUsize,
@@ -223,6 +226,9 @@ async fn register(State(v): State<Arc<V>>, Json(b): Json<J>) -> axum::response::
         return err(422, "hw_ids_required");
     }
     if let Some(r) = b["replaces_device_id"].as_str() {
+        if let Some((status, code)) = v.refuse_replace.lock().unwrap().clone() {
+            return err(status, &code);
+        }
         if !v.listed.lock().unwrap().iter().any(|d| d["device_id"] == r) {
             return err(404, "not_found");
         }
