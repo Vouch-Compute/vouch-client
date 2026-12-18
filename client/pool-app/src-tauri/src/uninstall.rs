@@ -28,7 +28,9 @@ pub fn kind_for(os: &str, appimage: bool) -> &'static str {
     }
 }
 
-/// The `.app` bundle that holds `exe` (`<bundle>.app/Contents/MacOS/<exe>`), if it runs from one.
+/// The `.app` bundle that holds `exe` (`<bundle>.app/Contents/MacOS/<exe>`), if it runs from one. (macOS and Linux
+/// paths only, and the tests.)
+#[cfg_attr(windows, allow(dead_code))]
 pub fn bundle_of(exe: &Path) -> Option<PathBuf> {
     let macos = exe.parent()?;
     let contents = macos.parent()?;
@@ -37,6 +39,7 @@ pub fn bundle_of(exe: &Path) -> Option<PathBuf> {
 }
 
 /// The agent's arguments for the uninstall helper.
+#[cfg_attr(windows, allow(dead_code))]
 pub fn helper_args(app_pid: u32, remove_app: Option<&Path>, self_delete: bool) -> Vec<String> {
     let mut a = vec!["uninstall-app".to_string(), "--app-pid".into(), app_pid.to_string()];
     if let Some(p) = remove_app {
