@@ -41,6 +41,12 @@
       "failed": "无法开始卸载：{detail}"
     }
   },
+  "uninstallDialog": {
+    "title": "卸载 Vouch Compute",
+    "message": "这会从您的账户中移除这台电脑，并删除其下载的 AI 模型、日志和设置。应用将关闭，此操作无法撤销。",
+    "confirm": "立即卸载",
+    "cancel": "取消"
+  },
   "installer": {
     "stillRunning": "Vouch Compute 代理程序仍在运行且无法停止，因此安装无法继续。请重试，或重新启动计算机后再次运行安装程序。",
     "leftoverDeleteByHand": "Vouch Compute 已卸载，但其部分文件无法删除。请重新启动计算机，然后删除此文件夹：\n\n{path}",

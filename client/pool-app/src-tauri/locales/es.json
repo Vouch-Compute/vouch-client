@@ -41,6 +41,12 @@
       "failed": "No se pudo iniciar la desinstalación: {detail}"
     }
   },
+  "uninstallDialog": {
+    "title": "Desinstalar Vouch Compute",
+    "message": "Esto quita este equipo de tu cuenta y borra sus modelos de IA descargados, registros y ajustes. La app se cerrará y no se puede deshacer.",
+    "confirm": "Desinstalar ahora",
+    "cancel": "Cancelar"
+  },
   "installer": {
     "stillRunning": "El agente de Vouch Compute sigue en ejecución y no se pudo detener, así que la instalación no puede continuar. Vuelve a intentarlo, o reinicia el equipo y ejecuta de nuevo el instalador.",
     "leftoverDeleteByHand": "Se desinstaló Vouch Compute, pero algunos de sus archivos no se pudieron eliminar. Reinicia el equipo y, después, elimina esta carpeta:\n\n{path}",

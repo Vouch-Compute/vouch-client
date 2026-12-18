@@ -1312,9 +1312,12 @@ document.addEventListener("click", async (e) => {
         return;
       case "uninstall-now":
         btn.disabled = true;
-        announce(t("settings.uninstall.started"));
-        // the app quits once the uninstall has started; it does not come back
-        return await invoke("uninstall_app");
+        // macOS and Linux: the app asks again in a native dialog. true: started, and the app quits; false: cancelled
+        if (await invoke("uninstall_app")) return announce(t("settings.uninstall.started"));
+        uninstallOpen = false;
+        render({ force: true });
+        { const b = document.getElementById("uninstall-open"); if (b) b.focus(); }
+        return;
     }
   } catch (err) {
     announce(String(err));

@@ -32,25 +32,34 @@ printf '[Desktop Entry]\nExec=%s/Apps/Vouch_Compute.AppImage --background\n' "$h
 echo "elf" >"$home/Apps/Vouch_Compute.AppImage"
 cp "$(command -v sleep)" "$home/bin/pool-core"
 cp "$(command -v sleep)" "$home/bin/pool-runner"
-cp "$core" "$home/bin/helper-copy"
+# the helper as the AppImage app starts it: a copy in a private folder, told where the agent runs (--agent-dir)
+priv="$home/tmp/vouch-compute-uninstall-test"
+mkdir -p "$priv" && cp "$core" "$priv/pool-core" && chmod 700 "$home/tmp" "$priv"
+# a same-named agent elsewhere (a developer's checkout, say) is not ours: it must keep running (vault N1)
+mkdir -p "$home/other" && cp "$(command -v sleep)" "$home/other/pool-core"
 chown -R $user:$user "$home"
 
 as_user "$home/bin/pool-core" 600 &
 as_user "$home/bin/pool-runner" 600 &
+as_user "$home/other/pool-core" 601 &
 as_user sleep 2 &
 app=$!
 sleep 0.5
-[ "$(pgrep -u $user -c -x 'pool-core|pool-runner')" = 2 ] || fail "the stand-in agent and runner did not start"
+[ "$(pgrep -u $user -c -x 'pool-core|pool-runner')" = 3 ] || fail "the stand-in agent, runner and decoy did not start"
 
+log=$(as_user sh -c 'echo ${TMPDIR:-/tmp}')/vouch-compute-uninstall.log
+rm -f "$log"
 t0=$(date +%s)
-as_user "$home/bin/helper-copy" uninstall-app --app-pid "$app" --remove-app "$home/Apps/Vouch_Compute.AppImage" --self-delete
+as_user "$priv/pool-core" uninstall-app --app-pid "$app" --agent-dir "$home/bin" --remove-app "$home/Apps/Vouch_Compute.AppImage" --self-delete
 took=$(($(date +%s) - t0))
 [ $took -le 20 ] || fail "the helper took ${took}s"
-[ "$(pgrep -u $user -c -x 'pool-core|pool-runner')" = 0 ] || fail "the agent or the runner is still running"
-for p in ".local/share/$id" ".config/$id" ".cache/$id" ".config/autostart/Vouch Compute.desktop" "Apps/Vouch_Compute.AppImage" "bin/helper-copy"; do
+pgrep -u $user -f "^$home/bin/pool-(core|runner)" >/dev/null && fail "the agent or the runner is still running"
+pgrep -u $user -f "^$home/other/pool-core 601" >/dev/null || fail "the helper stopped a same-named program that is not ours"
+pkill -KILL -u $user -f "^$home/other/pool-core" 2>/dev/null
+for p in ".local/share/$id" ".config/$id" ".cache/$id" ".config/autostart/Vouch Compute.desktop" "Apps/Vouch_Compute.AppImage" "tmp/vouch-compute-uninstall-test"; do
   [ -e "$home/$p" ] && fail "left ~/$p"
 done
-log=$(as_user sh -c 'echo ${TMPDIR:-/tmp}')/vouch-compute-uninstall.log
+[ "$(stat -c %a "$log" 2>/dev/null)" = 600 ] || fail "log: not a private (0600) file"
 grep -q "removed 1 device key" "$log" || fail "log: key removal ($(cat "$log" 2>/dev/null))"
 grep -Eq "not registered|remove it on the website" "$log" || fail "log: the account step is reported"
 grep -q "^done" "$log" || fail "log: not finished"

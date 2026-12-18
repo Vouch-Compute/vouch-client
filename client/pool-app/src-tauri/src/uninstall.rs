@@ -8,6 +8,11 @@
 //!   the Trash, an AppImage file is deleted. A `.deb` install keeps the program, which the user removes with the
 //!   package manager (the page says how).
 //!
+//! On macOS and Linux nothing else asks before the data goes, so the app first shows a native confirmation dialog
+//! from Rust ([`confirm`]); the page's own "Uninstall now" button is only the first click, and a page that calls the
+//! command by itself still meets the dialog. The page has no dialog permission. On Windows the uninstaller's window
+//! is that confirmation.
+//!
 //! The app quits right after the start.
 
 use std::path::{Path, PathBuf};
@@ -38,10 +43,15 @@ pub fn bundle_of(exe: &Path) -> Option<PathBuf> {
     (macos.file_name()? == "MacOS" && contents.file_name()? == "Contents" && bundle.extension()? == "app").then(|| bundle.to_path_buf())
 }
 
-/// The agent's arguments for the uninstall helper.
+/// The agent's arguments for the uninstall helper. `agent_dir`: the folder of the agent and runner programs, which
+/// the helper stops by full path (needed when the helper runs from a copy).
 #[cfg_attr(windows, allow(dead_code))]
-pub fn helper_args(app_pid: u32, remove_app: Option<&Path>, self_delete: bool) -> Vec<String> {
+pub fn helper_args(app_pid: u32, agent_dir: Option<&Path>, remove_app: Option<&Path>, self_delete: bool) -> Vec<String> {
     let mut a = vec!["uninstall-app".to_string(), "--app-pid".into(), app_pid.to_string()];
+    if let Some(d) = agent_dir {
+        a.push("--agent-dir".into());
+        a.push(d.display().to_string());
+    }
     if let Some(p) = remove_app {
         a.push("--remove-app".into());
         a.push(p.display().to_string());
@@ -52,8 +62,12 @@ pub fn helper_args(app_pid: u32, remove_app: Option<&Path>, self_delete: bool) -
     a
 }
 
-/// Start the uninstall, then quit the app.
-pub fn start(app: &AppHandle) -> Result<(), String> {
+/// Confirm (macOS, Linux), start the uninstall, then quit the app. `Ok(false)`: the user cancelled. Runs on the main
+/// thread (a sync command), where the native dialog has to run.
+pub fn start(app: &AppHandle) -> Result<bool, String> {
+    if !confirm(app) {
+        return Ok(false);
+    }
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let dir = exe.parent().ok_or_else(|| crate::i18n::t("error.noAppFolder"))?;
     spawn(app, &exe, dir).map_err(|e| crate::i18n::tv("error.uninstall.failed", &[("detail", &e)]))?;
@@ -64,7 +78,36 @@ pub fn start(app: &AppHandle) -> Result<(), String> {
         tokio::time::sleep(std::time::Duration::from_millis(300)).await;
         app.exit(0);
     });
-    Ok(())
+    Ok(true)
+}
+
+/// Windows: the uninstaller's own window asks (and offers to keep the models and settings).
+#[cfg(windows)]
+fn confirm(_app: &AppHandle) -> bool {
+    true
+}
+
+/// macOS and Linux: a native warning dialog, in the app's language, over the main window. Only "Uninstall" goes on;
+/// closing the dialog or "Cancel" does not.
+#[cfg(unix)]
+fn confirm(app: &AppHandle) -> bool {
+    use rfd::{MessageButtons, MessageDialog, MessageDialogResult, MessageLevel};
+    use tauri::Manager;
+    let t = crate::i18n::t;
+    let (yes, no) = (t("uninstallDialog.confirm"), t("uninstallDialog.cancel"));
+    let mut d = MessageDialog::new()
+        .set_level(MessageLevel::Warning)
+        .set_title(t("uninstallDialog.title"))
+        .set_description(t("uninstallDialog.message"))
+        .set_buttons(MessageButtons::OkCancelCustom(yes.clone(), no));
+    if let Some(w) = app.get_webview_window("main") {
+        d = d.set_parent(&w);
+    }
+    match d.show() {
+        MessageDialogResult::Ok | MessageDialogResult::Yes => true,
+        MessageDialogResult::Custom(label) => label == yes,
+        _ => false,
+    }
 }
 
 #[cfg(windows)]
@@ -83,20 +126,15 @@ fn spawn(app: &AppHandle, exe: &Path, dir: &Path) -> Result<(), String> {
     // the login item first: the plugin knows its exact entry (the helper removes the usual paths too)
     let _ = app.autolaunch().disable();
     let core = dir.join("pool-core");
-    let (helper, remove_app, self_delete) = match kind() {
-        "macos" => (core, bundle_of(exe), false),
-        "appimage" => {
-            // an AppImage runs from a mount that goes away when the app quits: run a copy of the agent from the
-            // temp folder, which deletes itself at the end
-            let copy = std::env::temp_dir().join(format!("vouch-compute-uninstall-{}", std::process::id()));
-            std::fs::copy(&core, &copy).map_err(|e| e.to_string())?;
-            std::fs::set_permissions(&copy, std::os::unix::fs::PermissionsExt::from_mode(0o700)).map_err(|e| e.to_string())?;
-            (copy, std::env::var_os("APPIMAGE").map(PathBuf::from), true)
-        }
-        _ => (core, None, false),
+    let (helper, agent_dir, remove_app, self_delete) = match kind() {
+        "macos" => (core, None, bundle_of(exe), false),
+        // an AppImage runs from a mount that goes away when the app quits: run a copy of the agent from a private
+        // temporary folder, which the copy deletes at the end; it stops the agent and the runner in the mount
+        "appimage" => (private_copy(&core)?, Some(dir), std::env::var_os("APPIMAGE").map(PathBuf::from), true),
+        _ => (core, None, None, false),
     };
     std::process::Command::new(&helper)
-        .args(helper_args(std::process::id(), remove_app.as_deref(), self_delete))
+        .args(helper_args(std::process::id(), agent_dir, remove_app.as_deref(), self_delete))
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
@@ -104,6 +142,33 @@ fn spawn(app: &AppHandle, exe: &Path, dir: &Path) -> Result<(), String> {
         .spawn()
         .map(|_| ())
         .map_err(|e| e.to_string())
+}
+
+/// The name prefix of the helper's private folder (`pool_core::uninstall::HELPER_DIR_PREFIX`: the helper removes a
+/// folder with this name when it deletes itself).
+#[cfg_attr(windows, allow(dead_code))]
+pub const HELPER_DIR_PREFIX: &str = "vouch-compute-uninstall-";
+
+/// Copy `program` into a new private folder in the temp folder (`mkdtemp`, mode 0700, so no other user can plant or
+/// swap anything in it) as a new file (`O_CREAT | O_EXCL`, mode 0700), and return the copy's path. The folder stays
+/// for the helper, which deletes the copy and the folder at the end.
+#[cfg(unix)]
+pub fn private_copy(program: &Path) -> Result<PathBuf, String> {
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+    // mkdtemp with an explicit 0700: tempfile's default for a folder is 0777 less the umask
+    let dir = tempfile::Builder::new()
+        .prefix(HELPER_DIR_PREFIX)
+        .permissions(std::fs::Permissions::from_mode(0o700))
+        .tempdir()
+        .map_err(|e| e.to_string())?;
+    let copy = dir.path().join("pool-core");
+    let mut src = std::fs::File::open(program).map_err(|e| e.to_string())?;
+    let mut dst = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o700).open(&copy).map_err(|e| e.to_string())?;
+    std::io::copy(&mut src, &mut dst).map_err(|e| e.to_string())?;
+    dst.sync_all().map_err(|e| e.to_string())?;
+    drop(dst);
+    let _kept = dir.keep();
+    Ok(copy)
 }
 
 #[cfg(test)]
@@ -130,10 +195,36 @@ mod tests {
 
     #[test]
     fn helper_arguments() {
-        assert_eq!(helper_args(7, None, false), ["uninstall-app", "--app-pid", "7"]);
+        assert_eq!(helper_args(7, None, None, false), ["uninstall-app", "--app-pid", "7"]);
         assert_eq!(
-            helper_args(7, Some(Path::new("/a/Vouch Compute.app")), true),
-            ["uninstall-app", "--app-pid", "7", "--remove-app", "/a/Vouch Compute.app", "--self-delete"]
+            helper_args(7, Some(Path::new("/tmp/.mount_x/usr/bin")), Some(Path::new("/a/Vouch Compute.app")), true),
+            ["uninstall-app", "--app-pid", "7", "--agent-dir", "/tmp/.mount_x/usr/bin", "--remove-app", "/a/Vouch Compute.app", "--self-delete"]
         );
+    }
+
+    #[test]
+    fn helper_folder_prefix_matches_the_agent() {
+        assert_eq!(HELPER_DIR_PREFIX, "vouch-compute-uninstall-");
+    }
+
+    // R3 (T-330): the AppImage helper copy lives in a fresh 0700 folder, as a new 0700 file
+    #[cfg(unix)]
+    #[test]
+    fn the_helper_copy_is_private_and_new() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tempfile::tempdir().unwrap();
+        let program = d.path().join("pool-core");
+        std::fs::write(&program, b"#!/bin/sh\n").unwrap();
+        let a = private_copy(&program).unwrap();
+        let b = private_copy(&program).unwrap();
+        assert_ne!(a.parent(), b.parent(), "each copy gets its own folder");
+        for c in [&a, &b] {
+            let dir = c.parent().unwrap();
+            assert!(dir.file_name().unwrap().to_str().unwrap().starts_with(HELPER_DIR_PREFIX));
+            assert_eq!(std::fs::metadata(dir).unwrap().permissions().mode() & 0o777, 0o700);
+            assert_eq!(std::fs::metadata(c).unwrap().permissions().mode() & 0o777, 0o700);
+            assert_eq!(std::fs::read(c).unwrap(), b"#!/bin/sh\n");
+            std::fs::remove_dir_all(dir).unwrap();
+        }
     }
 }

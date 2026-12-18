@@ -41,6 +41,12 @@
       "failed": "Could not start the uninstall: {detail}"
     }
   },
+  "uninstallDialog": {
+    "title": "Uninstall Vouch Compute",
+    "message": "This removes this computer from your account and deletes its downloaded AI models, logs and settings. The app closes, and this can't be undone.",
+    "confirm": "Uninstall now",
+    "cancel": "Cancel"
+  },
   "installer": {
     "stillRunning": "The Vouch Compute agent is still running and could not be stopped, so the installation cannot continue. Try again, or restart the computer and run the installer again.",
     "leftoverDeleteByHand": "Vouch Compute was removed, but some of its files could not be deleted. Restart the computer, then delete this folder:\n\n{path}",

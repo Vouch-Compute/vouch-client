@@ -41,6 +41,12 @@
       "failed": "Impossible de lancer la désinstallation\u00a0: {detail}"
     }
   },
+  "uninstallDialog": {
+    "title": "Désinstaller Vouch Compute",
+    "message": "Cette action retire cet ordinateur de votre compte et supprime ses modèles d’IA téléchargés, ses journaux et ses réglages. L’application se ferme et cette action est irréversible.",
+    "confirm": "Désinstaller maintenant",
+    "cancel": "Annuler"
+  },
   "installer": {
     "stillRunning": "L’agent Vouch Compute est toujours en cours d’exécution et n’a pas pu être arrêté\u00a0: l’installation ne peut donc pas continuer. Réessayez, ou redémarrez l’ordinateur et relancez le programme d’installation.",
     "leftoverDeleteByHand": "Vouch Compute a été désinstallé, mais certains de ses fichiers n’ont pas pu être supprimés. Redémarrez l’ordinateur, puis supprimez ce dossier\u00a0:\n\n{path}",

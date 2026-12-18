@@ -64,10 +64,11 @@ fn build_info() -> Value {
     v
 }
 
-/// "Uninstall Vouch Compute" (Settings): starts the uninstall for this OS and quits the app. Takes nothing from the
-/// page; see `uninstall.rs`.
+/// "Uninstall Vouch Compute" (Settings): asks for a native confirmation (macOS, Linux; Windows shows the uninstaller's
+/// own window), then starts the uninstall for this OS and quits the app. `false`: the user cancelled. Takes nothing
+/// from the page; see `uninstall.rs`. Not async: Tauri runs it on the main thread, where the dialog must run.
 #[tauri::command]
-fn uninstall_app(app: AppHandle) -> Result<(), String> {
+fn uninstall_app(app: AppHandle) -> Result<bool, String> {
     uninstall::start(&app)
 }
 

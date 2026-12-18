@@ -15,10 +15,13 @@ pub const BUNDLE_ID: &str = match crate::updater::CHANNEL {
     crate::updater::Channel::Release => "com.vouchcompute.app",
 };
 
-/// `<local data dir>/<bundle id>` (Windows `%LOCALAPPDATA%\com.vouchcompute.app`), mirroring pool-core.
+/// `<local data dir>/<bundle id>` (Windows `%LOCALAPPDATA%\com.vouchcompute.app`), mirroring pool-core: dev builds
+/// honour `POOL_DATA_DIR`, release builds ignore it.
 pub fn data_dir() -> PathBuf {
-    if let Ok(d) = std::env::var("POOL_DATA_DIR") {
-        return d.into();
+    if crate::updater::CHANNEL == crate::updater::Channel::Dev {
+        if let Some(d) = std::env::var_os("POOL_DATA_DIR").filter(|v| !v.is_empty()) {
+            return d.into();
+        }
     }
     directories::BaseDirs::new()
         .map(|b| b.data_local_dir().join(BUNDLE_ID))

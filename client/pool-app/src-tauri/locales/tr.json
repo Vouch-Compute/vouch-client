@@ -41,6 +41,12 @@
       "failed": "Kaldırma işlemi başlatılamadı: {detail}"
     }
   },
+  "uninstallDialog": {
+    "title": "Vouch Compute'u kaldır",
+    "message": "Bu işlem bu bilgisayarı hesabınızdan kaldırır ve indirilen yapay zekâ modellerini, günlükleri ve ayarları siler. Uygulama kapanır ve bu işlem geri alınamaz.",
+    "confirm": "Şimdi kaldır",
+    "cancel": "İptal"
+  },
   "installer": {
     "stillRunning": "Vouch Compute aracısı hâlâ çalışıyor ve durdurulamadı, bu yüzden kurulum devam edemiyor. Tekrar deneyin ya da bilgisayarı yeniden başlatıp yükleyiciyi yeniden çalıştırın.",
     "leftoverDeleteByHand": "Vouch Compute kaldırıldı, ancak bazı dosyaları silinemedi. Bilgisayarı yeniden başlatın, ardından bu klasörü silin:\n\n{path}",

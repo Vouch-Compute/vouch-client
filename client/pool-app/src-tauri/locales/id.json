@@ -41,6 +41,12 @@
       "failed": "Tidak dapat memulai penghapusan instalan: {detail}"
     }
   },
+  "uninstallDialog": {
+    "title": "Hapus instalan Vouch Compute",
+    "message": "Ini akan menghapus komputer ini dari akun Anda serta menghapus model AI yang diunduh, log, dan pengaturan. Aplikasi akan ditutup, dan tindakan ini tidak dapat dibatalkan.",
+    "confirm": "Hapus instalan sekarang",
+    "cancel": "Batal"
+  },
   "installer": {
     "stillRunning": "Agen Vouch Compute masih berjalan dan tidak dapat dihentikan, sehingga instalasi tidak dapat dilanjutkan. Coba lagi, atau mulai ulang komputer lalu jalankan penginstal sekali lagi.",
     "leftoverDeleteByHand": "Instalan Vouch Compute telah dihapus, tetapi beberapa filenya tidak dapat dihapus. Mulai ulang komputer, lalu hapus folder ini:\n\n{path}",

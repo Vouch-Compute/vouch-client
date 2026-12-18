@@ -28,6 +28,12 @@ minisign-verify = "0.2"
 base64.workspace = true
 semver = "1"
 
+[target.'cfg(unix)'.dependencies]
+# "Uninstall Vouch Compute" (uninstall.rs): the native confirmation, shown from Rust (the page has no dialog
+# permission), and the AppImage helper's private temporary folder (mkdtemp)
+rfd = { version = "0.15", default-features = false, features = ["gtk3"] }
+tempfile = "3"
+
 [dev-dependencies]
 # Sign test updates with custom trusted comments, and property tests of the update policy
 minisign = "0.7"
