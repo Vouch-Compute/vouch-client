@@ -89,6 +89,10 @@ jobs:
         run: node client/pool-app/tests/runtime-packs.test.js
       - name: Release bundle check refuses changed pack bytes (self-test, incl. the .deb)
         run: node client/pool-app/tests/release-pack-check.test.js
+      - name: Windows installer hooks (static checks; the compile-and-run part needs Windows)
+        run: node client/pool-app/tests/nsis-hooks.test.js
+      - name: .deb remove and purge scripts on dpkg (stand-in package)
+        run: sudo sh client/pool-app/tests/deb-scripts.test.sh
       - name: cargo audit
         working-directory: client
         run: |
@@ -136,6 +140,10 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Tests (protocol, signing, replay, offer state machine, governor, bundles, sandbox, mock server)
         run: cargo test --workspace -- --nocapture
+      - name: In-app uninstall helper end to end (pool-core uninstall-app, throwaway user)
+        run: |
+          cargo build -p pool-core --bin pool-core
+          sudo sh pool-app/tests/linux-uninstall-helper.test.sh target/debug/pool-core
       - name: Release feature set compiles without dev trust
         run: |
           cargo check -p pool-core --no-default-features --features nvml
