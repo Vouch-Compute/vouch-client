@@ -85,6 +85,14 @@ class Windows {
   leftoverPaths() {
     return [this.installDir, this.dataDir, this.roamingDir].filter((p) => existsSync(p));
   }
+  /** For a failed step: every process with its parent and command line (the app, its agent, WebView2, the drivers),
+   * and where WebView2 wrote, or failed to write, its DevToolsActivePort file. */
+  async diagnostics() {
+    const r = await ps(`Get-CimInstance Win32_Process | Sort-Object ProcessId | ForEach-Object { "$($_.ProcessId)\`t$($_.ParentProcessId)\`t$($_.Name)\`t$($_.CommandLine)" }; ` +
+      `'--- DevToolsActivePort files'; Get-ChildItem -LiteralPath $env:LOCALAPPDATA, $env:TEMP -Recurse -Force -Filter DevToolsActivePort -ErrorAction SilentlyContinue | ForEach-Object { "$($_.FullName) $($_.LastWriteTime.ToString('o'))" }; ` +
+      `'--- the WebView2 data folder'; Get-ChildItem -LiteralPath '${join(this.dataDir, "EBWebView")}' -Force -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Name) $($_.LastWriteTime.ToString('o'))" }`, 120_000);
+    return r.stdout + r.stderr;
+  }
   /** Everything a run may have left: only ever called after the safety check proved the machine had no install. */
   async wipe() {
     await this.killAll().catch(() => {});
@@ -152,6 +160,10 @@ class Linux {
   }
   leftoverPaths() {
     return [this.dataDir, this.configDir, this.cacheDir].filter((p) => existsSync(p));
+  }
+  async diagnostics() {
+    const r = await run("ps", ["-eo", "pid,ppid,stat,args"]);
+    return r.stdout + r.stderr;
   }
   async wipe() {
     if (await this.installed()) await run("sudo", ["-n", "apt-get", "purge", "-y", this.pkg]);

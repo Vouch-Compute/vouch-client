@@ -18,8 +18,12 @@ async function open(ctx) {
     await ctx.session.close();
     ctx.session = null;
   }
-  await ctx.p.killApp();
-  ctx.session = await ctx.driver.session(ctx.p.appExe);
+  ctx.session = await ctx.driver.session(ctx.p.appExe, {
+    beforeAttempt: async () => {
+      await ctx.p.killApp();
+      log(`starting the app; ours running: ${JSON.stringify(await ctx.p.processes())}`);
+    },
+  });
   return ctx.session;
 }
 

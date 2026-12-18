@@ -48,6 +48,7 @@ const driver = await TauriDriver.start({
   nativeDriver: a["native-driver"] ? resolve(a["native-driver"]) : undefined,
   env: mock.appEnv(),
   logPath: join(out, "tauri-driver.log"),
+  nativeLogPath: join(out, "msedgedriver.log"),
 });
 
 const results = [];
@@ -75,6 +76,7 @@ const ctx = {
       results.push({ name, status: "fail", seconds: Math.round((Date.now() - t0) / 1000), error: String(e.stack || e) });
       log(`FAIL ${name}: ${e.message}`);
       try { await ctx.shot(`${name}-failed`); } catch { /* no window */ }
+      try { writeFileSync(join(out, `${name}-failed-processes.txt`), await p.diagnostics()); } catch (d) { log(`no diagnostics: ${d.message}`); }
     }
   },
   session: null,

@@ -1,7 +1,8 @@
 // A minimal W3C WebDriver client for tauri-driver (Windows: msedgedriver with WebView2; Linux: WebKitWebDriver).
 // Only what the suites need: start a session on the installed app, run a script in the page, find and click elements.
 import { spawn } from "node:child_process";
-import { createWriteStream } from "node:fs";
+import { createWriteStream, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { sleep, waitFor, log } from "./util.mjs";
 
 const ELEMENT = "element-6066-11e4-a52e-4f735466cecf";
@@ -11,14 +12,28 @@ export class TauriDriver {
    * `env` is passed to tauri-driver, the native driver and through them to the app and its agent: the mock's endpoints
    * and KeySet roots reach the app this way.
    */
-  static async start({ tauriDriver, nativeDriver, port = 4444, env, logPath }) {
+  static async start({ tauriDriver, nativeDriver, port = 4444, env, logPath, nativeLogPath }) {
     const args = ["--port", String(port), "--native-port", String(port + 1)];
-    if (nativeDriver) args.push("--native-driver", nativeDriver);
+    // tauri-driver starts the native driver itself, with its stdout discarded and no way to pass it options. On Windows
+    // a small launcher next to the log adds msedgedriver's verbose log (the capabilities it really got, how it started
+    // the app, where it looked for DevToolsActivePort).
+    let native = nativeDriver;
+    if (native && nativeLogPath && process.platform === "win32") {
+      native = join(dirname(nativeLogPath), "msedgedriver-verbose.cmd");
+      writeFileSync(native, `@"${nativeDriver}" --verbose --log-path="${nativeLogPath}" %*
+`);
+    }
+    if (native) args.push("--native-driver", native);
     const p = spawn(tauriDriver, args, { env: { ...process.env, ...env }, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
     const out = logPath ? createWriteStream(logPath, { flags: "a" }) : null;
-    p.stdout.on("data", (d) => out && out.write(d));
-    p.stderr.on("data", (d) => out && out.write(d));
-    const d = new TauriDriver(p, `http://127.0.0.1:${port}`);
+    const stamp = (d) => out && out.write(`[${new Date().toISOString().slice(11, 23)}] ${d}`);
+    stamp(`start ${tauriDriver} ${args.join(" ")}
+`);
+    p.stdout.on("data", stamp);
+    p.stderr.on("data", stamp);
+    p.on("exit", (code, sig) => stamp(`tauri-driver exited: ${code ?? sig}
+`));
+    const d = new TauriDriver(p, `http://127.0.0.1:${port}`, out);
     await waitFor("tauri-driver to listen", async () => {
       const r = await fetch(`${d.base}/status`).catch(() => null);
       return r && r.ok;
@@ -26,9 +41,10 @@ export class TauriDriver {
     return d;
   }
 
-  constructor(proc, base) {
+  constructor(proc, base, logStream) {
     this.proc = proc;
     this.base = base;
+    this.logStream = logStream;
   }
 
   async req(method, path, body) {
@@ -45,8 +61,9 @@ export class TauriDriver {
     return j.value;
   }
 
-  /** Launch the app at `application` (a new process) and attach to its main window. */
-  async session(application) {
+  /** Launch the app at `application` (a new process) and attach to its main window. `beforeAttempt` runs before each
+   * try: a failed try can leave its app running, and a second copy would hand over to it (single instance) and exit. */
+  async session(application, { beforeAttempt } = {}) {
     // Windows: without `webviewOptions` tauri-driver passes none to msedgedriver, which then starts the app as if it
     // were the Edge browser and waits for a DevToolsActivePort file that WebView2 never writes ("session not created")
     const tauri = process.platform === "win32" ? { application, webviewOptions: {} } : { application };
@@ -56,12 +73,14 @@ export class TauriDriver {
     const t0 = Date.now();
     let last;
     for (let i = 0; i < 3; i++) {
+      if (beforeAttempt) await beforeAttempt(i);
       try {
         const v = await this.req("POST", "/session", caps);
         log(`app session started in ${Math.round((Date.now() - t0) / 1000)} s`);
         return new Session(this, v.sessionId);
       } catch (e) {
         last = e;
+        log(`session attempt ${i + 1} failed after ${Math.round((Date.now() - t0) / 1000)} s: ${e.message}`);
         await sleep(3000);
       }
     }
@@ -71,6 +90,8 @@ export class TauriDriver {
   async stop() {
     try { this.proc.kill(); } catch { /* gone */ }
     await sleep(500);
+    // flush the log before the suite exits (process.exit drops pending writes)
+    if (this.logStream) await new Promise((r) => this.logStream.end(r));
   }
 }
 
