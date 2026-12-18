@@ -62,6 +62,9 @@ struct Scenario {
     /// Every replacement is refused with `409 replace_not_allowed`, as when the chosen device does not match this
     /// computer's hardware.
     refuse_replace: bool,
+    /// The answer to a refused replacement (default `409 replace_not_allowed`); `{status: 409, code: "conflict"}` is
+    /// what vault answers when the chosen device does not match this machine (T-338, the owner's reinstall).
+    replace_refusal: Option<Refusal>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -72,7 +75,7 @@ struct Refusal {
 
 impl Default for Scenario {
     fn default() -> Self {
-        Self { signin: "approve".into(), approve_after_polls: 1, refresh: "ok".into(), access_ttl_s: 600, benchmark_s: 0, refuse_enroll: None, refuse_replace: false }
+        Self { signin: "approve".into(), approve_after_polls: 1, refresh: "ok".into(), access_ttl_s: 600, benchmark_s: 0, refuse_enroll: None, refuse_replace: false, replace_refusal: None }
     }
 }
 
@@ -285,15 +288,16 @@ async fn register(State(s): State<Arc<S>>, h: HeaderMap, Json(b): Json<Value>) -
     if let Some(r) = s.scenario().refuse_enroll {
         return err(r.status, &r.code);
     }
-    let refuse_replace = s.scenario().refuse_replace;
+    let (refuse_replace, replace_refusal) = { let sc = s.scenario(); (sc.refuse_replace, sc.replace_refusal) };
     if let Some(r) = &replaces {
         let mut devs = s.devices.lock().unwrap();
         match devs.iter_mut().find(|d| &d.id == r) {
             None => return err(404, "not_found"),
             Some(d) if refuse_replace || d.status == "revoked" || d.replaceable == Some(false) || d.owner_node == Some(true) => {
                 drop(devs);
-                s.event("replace_refused", json!({"device_id": r}));
-                return err(409, "replace_not_allowed");
+                let (status, code) = replace_refusal.map_or((409, "replace_not_allowed".to_string()), |r| (r.status, r.code));
+                s.event("replace_refused", json!({"device_id": r, "status": status, "code": code}));
+                return err(status, &code);
             }
             Some(d) => d.status = "revoked".into(),
         }

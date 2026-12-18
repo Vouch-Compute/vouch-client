@@ -110,7 +110,6 @@ pub const ENROLL_STEP_TIMEOUT: Duration = Duration::from_secs(40);
 
 pub const NO_ANSWER: &str = "The account server did not answer in time. Check your internet connection and try again.";
 pub const KEY_CHANGED: &str = "This computer's key changed since it was registered. Choose Try again to register it again.";
-const REPLACE_NOT_CONFIRMED: &str = "Vouch Compute couldn't confirm that this is the same computer. Register it as a new device instead.";
 
 /// An enrollment step ran past [`ENROLL_STEP_TIMEOUT`].
 #[derive(Debug, Clone, Copy, PartialEq, thiserror::Error)]
@@ -163,7 +162,7 @@ pub fn vault_http_client(builder: reqwest::ClientBuilder) -> anyhow::Result<reqw
 
 /// The "Is this a reinstall?" candidates in a `GET /v1/devices` answer: own devices of this OS that are not removed and
 /// that the server could let this computer replace. An owner node (`owner_node: true`, registered by an admin) or a
-/// device marked `replaceable: false` is left out (vault refuses it with `replace_not_confirmed`).
+/// device marked `replaceable: false` is left out (vault would refuse to let this computer replace it).
 pub fn replace_candidates_from(v: &Value, os: &str) -> Vec<ReplaceCandidate> {
     v.get("data")
         .and_then(Value::as_array)
@@ -202,6 +201,17 @@ struct EnrollmentAttestation {
     nonce: [u8; 32],
     format: String,
     blob: Option<String>,
+}
+
+/// The enrollment stop older versions saved when the server refused a replacement (T-338: never saved or shown now).
+const REPLACE_NOT_CONFIRMED_STOP: &str = "replace_not_confirmed";
+
+/// A refused replacement that is not a refusal of this computer (T-338): `404` (the chosen device is gone or revoked) or
+/// `409` (its hardware does not match), without one of the refusal codes that apply to any registration
+/// (`hardware_in_use`, `device_limit`, `enrollment_refused`...). This computer then registers as a new device.
+pub fn replace_refused(e: &anyhow::Error) -> bool {
+    e.downcast_ref::<VaultError>()
+        .is_some_and(|v| (v.status == 404 || v.status == 409) && enrollment_refusal_message(&v.code).is_none())
 }
 
 /// Plain words for the server's enrollment refusals. Never more than the server says.
@@ -792,16 +802,30 @@ impl Agent {
         let (prepared, replaces) = match prepared {
             Ok(Ok(p)) => p,
             Ok(Err(candidates)) => return self.set_signin_if(my, SignIn::ChooseReplace { candidates }),
-            Err(e) => return self.enrollment_failed(my, &e, false),
+            Err(e) => return self.enrollment_failed(my, &e),
         };
         if *self.enroll_gen.borrow() != my {
             return; // cancelled after the last step: nothing was sent
         }
         // From here the request goes out and runs to its end (the HTTP client's own timeout), so a registration the
         // server made is always saved. "Start over" waits for it (`reset_signin`).
-        match self.submit_enrollment(prepared).await {
+        let result = match self.submit_enrollment(prepared).await {
+            // T-338: the server did not accept this computer as the chosen device (a revoked device, or one whose
+            // hardware does not match). It is still this user's computer, so it registers as a new device at once,
+            // without asking: the server still refuses a true duplicate with `hardware_in_use`. Once per attempt.
+            Err(e) if replaces.is_some() && replace_refused(&e) => {
+                tracing::info!("the server did not accept this computer as the chosen device ({e}): registering it as a new device");
+                match self.guarded(my, self.prepare_enrollment(None)).await {
+                    Ok(p) if *self.enroll_gen.borrow() == my => self.submit_enrollment(p).await,
+                    Ok(_) => return, // cancelled after the last step: nothing more was sent
+                    Err(e) => Err(e),
+                }
+            }
+            r => r,
+        };
+        match result {
             Ok(()) => self.set_signin_if(my, SignIn::Done),
-            Err(e) => self.enrollment_failed(my, &e, replaces.is_some()),
+            Err(e) => self.enrollment_failed(my, &e),
         }
     }
 
@@ -847,7 +871,7 @@ impl Agent {
     }
 
     /// The state an enrollment failure leaves, in plain words.
-    fn enrollment_failed(&self, my: u64, e: &anyhow::Error, replacing: bool) {
+    fn enrollment_failed(&self, my: u64, e: &anyhow::Error) {
         if e.downcast_ref::<EnrollCancelled>().is_some() || *self.enroll_gen.borrow() != my {
             return;
         }
@@ -861,10 +885,6 @@ impl Agent {
             Some(v) if enrollment_refusal_message(&v.code).is_some() => {
                 SignIn::Blocked { code: v.code.clone(), message: enrollment_refusal_message(&v.code).unwrap_or_default().into() }
             }
-            Some(v) if replacing && (v.status == 409 || v.status == 404) => SignIn::Blocked {
-                code: "replace_not_confirmed".into(),
-                message: REPLACE_NOT_CONFIRMED.into(),
-            },
             _ if e.downcast_ref::<NoAnswer>().is_some() => SignIn::error_code("no_answer", NO_ANSWER),
             _ => SignIn::Error { message: e.to_string(), code: None },
         };
@@ -880,7 +900,9 @@ impl Agent {
     /// update over a 0.1.0 install whose enrollment the server refused before Macs could enroll).
     /// * nothing saved (an older version, or the app closed mid-way): enrollment runs again;
     /// * the user cancelled: nothing is sent, the app offers "Register this computer";
-    /// * the server refused: the refusal is shown again, with "Try again"; nothing is sent on its own.
+    /// * the server refused: the refusal is shown again, with "Try again"; nothing is sent on its own;
+    /// * a refused replacement saved by an older version (`replace_not_confirmed`, T-338): not a refusal of this
+    ///   computer, so it is cleared and enrollment runs again with a fresh list of devices.
     pub async fn resume_enrollment(&self) {
         let (signed_in, registered_before, stop) = {
             let st = self.state.lock().unwrap();
@@ -899,9 +921,14 @@ impl Agent {
                 self.continue_enrollment(None).await;
             }
             Some("cancelled") => {}
+            Some(REPLACE_NOT_CONFIRMED_STOP) => {
+                tracing::info!("an older version saved a refused replacement: enrolling this computer again");
+                self.set_enroll_stop(None);
+                self.continue_enrollment(None).await;
+            }
             Some(code) => self.set_signin(SignIn::Blocked {
                 code: code.into(),
-                message: enrollment_refusal_message(code).unwrap_or(if code == "replace_not_confirmed" { REPLACE_NOT_CONFIRMED } else { "" }).into(),
+                message: enrollment_refusal_message(code).unwrap_or("").into(),
             }),
         }
     }
