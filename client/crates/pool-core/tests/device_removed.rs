@@ -210,6 +210,41 @@ async fn answers_that_prove_nothing_keep_the_device() {
     );
 }
 
+/// Vault review of T-336: a redirect from the account server is never followed, so another host can't answer
+/// "revoked" for this device. The identity stays and the other host is never asked.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_redirect_to_another_host_keeps_the_device() {
+    use axum::extract::Path as AxPath;
+    let data = tempfile::tempdir().unwrap();
+    let (v, agent, id) = setup(data.path()).await;
+    let kid = agent.key().device_key_id();
+    // the other host says "revoked" for whatever device it is asked about
+    let hits = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let h = hits.clone();
+    let other = axum::Router::new().route(
+        "/v1/devices/{id}",
+        axum::routing::get(move |AxPath(id): AxPath<String>| {
+            let h = h.clone();
+            async move {
+                h.fetch_add(1, Ordering::SeqCst);
+                axum::Json(json!({"device_id": id, "status": "revoked"}))
+            }
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, other).await.unwrap() });
+    *v.device_redirect.lock().unwrap() = Some(format!("http://{addr}"));
+
+    let reads = v.device_reads.load(Ordering::SeqCst);
+    assert!(matches!(agent.check_device_with_server(&id).await, DeviceCheck::Unknown(_)));
+    assert!(!agent.forget_if_removed(&id).await);
+    assert_eq!(hits.load(Ordering::SeqCst), 0, "the redirect was not followed");
+    assert_eq!(v.device_reads.load(Ordering::SeqCst), reads + 2, "the account server itself was asked");
+    assert_kept(&agent, &id, &kid);
+    assert!(agent.state_snapshot().refresh_token_sealed.is_some(), "sign-in kept");
+}
+
 /// A network blip: the account server can't be reached at all. Nothing is dropped.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn no_network_keeps_the_device() {

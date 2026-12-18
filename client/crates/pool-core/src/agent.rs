@@ -147,6 +147,19 @@ fn local_day() -> u64 {
     (now_ms() / 60_000 - u64::from(minute)) / (24 * 60)
 }
 
+/// The HTTP client for the account server (vault review of T-336): redirects are never followed, so only the configured
+/// host answers (a 3xx is an error, never another host's `status: "revoked"`), and plain http is refused by release
+/// builds (dev-trust builds may use a local http stack; release endpoints are pinned to https anyway, and the device
+/// check itself also needs https unless dev mode is on). The app's account calls never rely on redirects (vault
+/// redirects only the browser login).
+pub fn vault_http_client(builder: reqwest::ClientBuilder) -> anyhow::Result<reqwest::Client> {
+    Ok(builder
+        .redirect(reqwest::redirect::Policy::none())
+        .https_only(!cfg!(feature = "dev-trust"))
+        .user_agent(concat!("vouch-core/", env!("CARGO_PKG_VERSION")))
+        .build()?)
+}
+
 /// The "Is this a reinstall?" candidates in a `GET /v1/devices` answer: own devices of this OS that are not removed and
 /// that the server could let this computer replace. An owner node (`owner_node: true`, registered by an admin) or a
 /// device marked `replaceable: false` is left out (vault refuses it with `replace_not_confirmed`).
@@ -243,6 +256,14 @@ impl Agent {
             .pool_idle_timeout(Duration::from_secs(4))
             .user_agent(concat!("vouch-core/", env!("CARGO_PKG_VERSION")))
             .build()?;
+        // The account server's own client: its answers decide sign-in and, since T-336, whether this device's identity
+        // is forgotten, so they must come from that host only (no redirects, https outside dev builds).
+        let vault_http = vault_http_client(
+            reqwest::Client::builder()
+                .connect_timeout(Duration::from_secs(10))
+                .timeout(Duration::from_secs(120))
+                .pool_idle_timeout(Duration::from_secs(4)),
+        )?;
         let registry = Arc::new(Registry::new(data_dir.join("models"), cfg.model_cache_gb));
         // Windows: a job's read access to its directories ends with the job; remove any that a crash left behind
         if cfg!(windows) {
@@ -274,7 +295,7 @@ impl Agent {
         };
         status.update(|s| s.connection = connection);
         Ok(Arc::new(Self {
-            vault: VaultClient::new(&cfg.vault_url, &cfg.oauth_client_id, http.clone()),
+            vault: VaultClient::new(&cfg.vault_url, &cfg.oauth_client_id, vault_http),
             data_dir,
             cfg,
             state: Mutex::new(state),
@@ -1498,11 +1519,7 @@ pub async fn uninstall_self_revoke(data_dir: &std::path::Path, cfg: &Config, lim
     let Some(device_id) = state.device_id.clone() else { return Ok(false) };
     let Some(key) = identity::open_existing(data_dir, cfg.prefer_tpm && !state.software_key, state.tpm_key_name.as_deref()) else { return Ok(false) };
     let cose = sign_device_control(key.as_ref(), &device_id, "self_revoke")?;
-    let http = reqwest::Client::builder()
-        .connect_timeout(limit)
-        .timeout(limit)
-        .user_agent(concat!("vouch-core/", env!("CARGO_PKG_VERSION")))
-        .build()?;
+    let http = vault_http_client(reqwest::Client::builder().connect_timeout(limit).timeout(limit))?;
     let vault = VaultClient::new(&cfg.vault_url, &cfg.oauth_client_id, http);
     tokio::time::timeout(limit, vault.device_control(&device_id, &cose))
         .await

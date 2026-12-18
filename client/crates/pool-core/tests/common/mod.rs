@@ -67,6 +67,8 @@ pub struct V {
     pub device_reads: AtomicUsize,
     pub device_read_tokens: Mutex<Vec<String>>,
     pub device_answer: Mutex<Option<(u16, J)>>,
+    /// `GET /v1/devices/{id}` answers `302 Location: <this base>/v1/devices/{id}` (another host).
+    pub device_redirect: Mutex<Option<String>>,
 }
 
 impl V {
@@ -239,6 +241,9 @@ async fn get_device(State(v): State<Arc<V>>, Path(id): Path<String>, headers: ax
     v.device_reads.fetch_add(1, Ordering::SeqCst);
     let bearer = headers.get("authorization").and_then(|h| h.to_str().ok()).and_then(|h| h.strip_prefix("Bearer ")).unwrap_or("").to_string();
     v.device_read_tokens.lock().unwrap().push(bearer);
+    if let Some(base) = v.device_redirect.lock().unwrap().clone() {
+        return (StatusCode::FOUND, [("location", format!("{base}/v1/devices/{id}"))]).into_response();
+    }
     if let Some((status, body)) = v.device_answer.lock().unwrap().clone() {
         return (StatusCode::from_u16(status).unwrap(), Json(body)).into_response();
     }
