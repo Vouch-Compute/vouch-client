@@ -595,6 +595,18 @@
       "title": "Remover este dispositivo",
       "text": "Remove este computador da sua conta e apaga a chave dele. Os ganhos continuam na sua conta. Isso não pode ser desfeito; registrar de novo cria um dispositivo novo.",
       "confirmLabel": "Digite {word} para confirmar"
+    },
+    "uninstall": {
+      "title": "Desinstalar o Vouch Compute",
+      "windows": "Abre o desinstalador do Windows. Ele encerra o Vouch Compute, remove este computador da sua conta e apaga o app com os modelos de IA baixados, os registros e as configurações. Você pode escolher manter os modelos e as configurações para reinstalar depois.",
+      "macos": "Encerra o Vouch Compute, remove este computador da sua conta, apaga os modelos de IA baixados, os registros, as configurações e o item de início ao entrar, e move o app para a Lixeira.",
+      "appimage": "Encerra o Vouch Compute, remove este computador da sua conta e apaga os modelos de IA baixados, os registros, as configurações, o item de início ao entrar e o arquivo do app.",
+      "package": "Encerra o Vouch Compute, remove este computador da sua conta e apaga os modelos de IA baixados, os registros, as configurações e o item de início ao entrar. Depois, remova o programa com o seu gerenciador de pacotes: {command}",
+      "earnings": "Os ganhos continuam na sua conta. Se você instalar o Vouch Compute de novo, este computador será registrado como um dispositivo novo.",
+      "confirm": "Desinstalar o Vouch Compute agora? O app será fechado, e isso não pode ser desfeito.",
+      "now": "Desinstalar agora",
+      "cancel": "Cancelar",
+      "started": "Desinstalando o Vouch Compute…"
     }
   },
   "toast": {

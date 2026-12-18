@@ -595,6 +595,18 @@
       "title": "Bu cihazı kaldır",
       "text": "Bu bilgisayarı hesabınızdan kaldırır ve anahtarını siler. Kazançlar hesabınızda kalır. Bu işlem geri alınamaz; yeniden kaydetmek onu yeni bir cihaz yapar.",
       "confirmLabel": "Onaylamak için {word} yazın"
+    },
+    "uninstall": {
+      "title": "Vouch Compute'u kaldır",
+      "windows": "Windows kaldırma programını açar. Program Vouch Compute'u durdurur, bu bilgisayarı hesabınızdan kaldırır ve uygulamayı indirilen yapay zekâ modelleri, günlükleri ve ayarlarıyla birlikte siler. Modelleri ve ayarları daha sonra yeniden kurmak için saklamayı seçebilirsiniz.",
+      "macos": "Vouch Compute'u durdurur, bu bilgisayarı hesabınızdan kaldırır, indirilen yapay zekâ modellerini, günlükleri, ayarları ve oturum açınca başlatma öğesini siler ve uygulamayı Çöp Sepeti'ne taşır.",
+      "appimage": "Vouch Compute'u durdurur, bu bilgisayarı hesabınızdan kaldırır ve indirilen yapay zekâ modellerini, günlükleri, ayarları, oturum açınca başlatma öğesini ve uygulama dosyasını siler.",
+      "package": "Vouch Compute'u durdurur, bu bilgisayarı hesabınızdan kaldırır ve indirilen yapay zekâ modellerini, günlükleri, ayarları ve oturum açınca başlatma öğesini siler. Ardından programı paket yöneticinizle kaldırın: {command}",
+      "earnings": "Kazançlar hesabınızda kalır. Vouch Compute'u yeniden kurarsanız bu bilgisayar yeni bir cihaz olarak kaydedilir.",
+      "confirm": "Vouch Compute şimdi kaldırılsın mı? Uygulama kapanır ve bu işlem geri alınamaz.",
+      "now": "Şimdi kaldır",
+      "cancel": "İptal",
+      "started": "Vouch Compute kaldırılıyor…"
     }
   },
   "toast": {

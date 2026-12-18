@@ -1,0 +1,34 @@
+#!/bin/sh
+# Vouch Compute .deb, after the package is removed (T-330). dpkg passes "remove", "purge", "upgrade", ... .
+# * remove and purge: delete each user's "Start at sign-in" entry (~/.config/autostart/Vouch Compute.desktop) when it
+#   starts this package's program, which is gone now. An AppImage's entry is left alone.
+# * purge only: delete each user's app data (settings, sign-in token, device key, downloaded models, logs, the window's
+#   storage). A plain "remove" keeps it, as Debian packages do. The app's own "Uninstall Vouch Compute" (Settings) also
+#   removes this computer from the account before it deletes the data; purge cannot, since it runs without the user.
+set -e
+
+homes() {
+  for h in /home/* /root; do
+    [ -d "$h" ] && echo "$h"
+  done
+}
+
+case "$1" in
+  remove | purge)
+    for h in $(homes); do
+      f="$h/.config/autostart/Vouch Compute.desktop"
+      if [ -f "$f" ] && grep -q '/usr/bin/VouchCompute' "$f"; then
+        rm -f "$f"
+      fi
+    done
+    ;;
+esac
+
+if [ "$1" = purge ]; then
+  for h in $(homes); do
+    for id in com.vouchcompute.app com.vouchcompute.app.dev; do
+      rm -rf "$h/.local/share/$id" "$h/.config/$id" "$h/.cache/$id"
+    done
+  done
+fi
+exit 0

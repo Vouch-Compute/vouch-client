@@ -595,6 +595,18 @@
       "title": "Retirer cet appareil",
       "text": "Retire cet ordinateur de votre compte et supprime sa clé. Les revenus restent sur votre compte. Action irréversible : un nouvel enregistrement en fera un nouvel appareil.",
       "confirmLabel": "Saisissez {word} pour confirmer"
+    },
+    "uninstall": {
+      "title": "Désinstaller Vouch Compute",
+      "windows": "Ouvre le programme de désinstallation de Windows. Il arrête Vouch Compute, retire cet ordinateur de votre compte et supprime l’application avec ses modèles d’IA téléchargés, ses journaux et ses réglages. Vous pouvez choisir de garder les modèles et les réglages pour une réinstallation ultérieure.",
+      "macos": "Arrête Vouch Compute, retire cet ordinateur de votre compte, supprime ses modèles d’IA téléchargés, ses journaux, ses réglages et son démarrage à l’ouverture de session, puis place l’application dans la Corbeille.",
+      "appimage": "Arrête Vouch Compute, retire cet ordinateur de votre compte et supprime ses modèles d’IA téléchargés, ses journaux, ses réglages, son démarrage à l’ouverture de session et le fichier de l’application.",
+      "package": "Arrête Vouch Compute, retire cet ordinateur de votre compte et supprime ses modèles d’IA téléchargés, ses journaux, ses réglages et son démarrage à l’ouverture de session. Supprimez ensuite le programme avec votre gestionnaire de paquets : {command}",
+      "earnings": "Les revenus restent sur votre compte. Si vous réinstallez Vouch Compute, cet ordinateur sera enregistré comme un nouvel appareil.",
+      "confirm": "Désinstaller Vouch Compute maintenant ? L’application se ferme et cette action est irréversible.",
+      "now": "Désinstaller maintenant",
+      "cancel": "Annuler",
+      "started": "Désinstallation de Vouch Compute…"
     }
   },
   "toast": {

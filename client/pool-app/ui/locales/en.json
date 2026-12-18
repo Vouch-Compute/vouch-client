@@ -595,6 +595,18 @@
       "title": "Remove this device",
       "text": "Removes this computer from your account and deletes its key. Earnings stay with your account. This can't be undone; registering again makes it a new device.",
       "confirmLabel": "Type {word} to confirm"
+    },
+    "uninstall": {
+      "title": "Uninstall Vouch Compute",
+      "windows": "Opens the Windows uninstaller. It stops Vouch Compute, removes this computer from your account and deletes the app with its downloaded AI models, logs and settings. You can choose to keep the models and settings for a later reinstall.",
+      "macos": "Stops Vouch Compute, removes this computer from your account, deletes its downloaded AI models, logs, settings and start-at-sign-in item, and moves the app to the Trash.",
+      "appimage": "Stops Vouch Compute, removes this computer from your account and deletes its downloaded AI models, logs, settings, start-at-sign-in item and the app file.",
+      "package": "Stops Vouch Compute, removes this computer from your account and deletes its downloaded AI models, logs, settings and start-at-sign-in item. Then remove the program with your package manager: {command}",
+      "earnings": "Earnings stay with your account. If you install Vouch Compute again, this computer is registered as a new device.",
+      "confirm": "Uninstall Vouch Compute now? The app closes, and this can't be undone.",
+      "now": "Uninstall now",
+      "cancel": "Cancel",
+      "started": "Uninstalling Vouch Compute…"
     }
   },
   "toast": {

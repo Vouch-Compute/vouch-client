@@ -7,7 +7,7 @@ const { I18N, uiMessages, useLocale, loadSection } = require("./ui-loader.js");
 globalThis.document = { documentElement: {} };
 
 const names = ["heroState", "pilotHtml", "estimateHtml", "earningsHtml", "walletHtml", "deviceHeadHtml", "deviceStateText", "hardwareHtml", "legalAcceptHtml", "signinTermsHtml",
-  "consentHtml", "benchHtml", "duration", "reliabilityHtml", "stepsHtml", "noticesHtml", "clockHtml", "heroActionHtml", "controlsHtml",
+  "consentHtml", "benchHtml", "duration", "uninstallHtml", "reliabilityHtml", "stepsHtml", "noticesHtml", "clockHtml", "heroActionHtml", "controlsHtml",
   "scheduleSummary", "languageHtml", "daysText", "perfHtml", "measuredText", "enrollStepHtml"];
 const api = loadSection("// ---- pure (start)", "// ---- pure (end)", names);
 const keys = Object.keys(I18N.flatten(uiMessages("en")));
@@ -77,6 +77,9 @@ function render() {
   out.push(api.controlsHtml(settings), api.controlsHtml({ ...settings, schedule: [] }), api.controlsHtml(null));
   out.push(...api.scheduleSummary(settings.schedule), api.daysText(127), api.daysText(0), api.daysText(1));
   out.push(api.languageHtml(null, "tr", I18N.LOCALES), api.languageHtml("ar", "en", I18N.LOCALES));
+  for (const kind of ["windows", "macos", "appimage", "package"]) out.push(api.uninstallHtml(kind, false), api.uninstallHtml(kind, true));
+  if (api.uninstallHtml("unknown", false) !== "" || api.uninstallHtml(undefined, true) !== "") fail("uninstall card for an unknown install kind");
+  if (!api.uninstallHtml("package", false).includes("sudo apt remove vouch-compute")) fail("the package command stays as written");
   return out;
 }
 

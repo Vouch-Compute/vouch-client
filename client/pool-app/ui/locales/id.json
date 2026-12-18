@@ -595,6 +595,18 @@
       "title": "Hapus perangkat ini",
       "text": "Menghapus komputer ini dari akun Anda dan menghapus kuncinya. Pendapatan tetap ada di akun Anda. Tindakan ini tidak dapat dibatalkan; jika didaftarkan lagi, komputer ini menjadi perangkat baru.",
       "confirmLabel": "Ketik {word} untuk mengonfirmasi"
+    },
+    "uninstall": {
+      "title": "Hapus instalan Vouch Compute",
+      "windows": "Membuka program penghapus instalan Windows. Program ini menghentikan Vouch Compute, menghapus komputer ini dari akun Anda, serta menghapus aplikasi beserta model AI yang diunduh, log, dan pengaturannya. Anda dapat memilih untuk menyimpan model dan pengaturan untuk instalasi ulang nanti.",
+      "macos": "Menghentikan Vouch Compute, menghapus komputer ini dari akun Anda, menghapus model AI yang diunduh, log, pengaturan, dan item mulai saat masuk, lalu memindahkan aplikasi ke Tong Sampah.",
+      "appimage": "Menghentikan Vouch Compute, menghapus komputer ini dari akun Anda, serta menghapus model AI yang diunduh, log, pengaturan, item mulai saat masuk, dan file aplikasinya.",
+      "package": "Menghentikan Vouch Compute, menghapus komputer ini dari akun Anda, serta menghapus model AI yang diunduh, log, pengaturan, dan item mulai saat masuk. Setelah itu, hapus programnya dengan pengelola paket Anda: {command}",
+      "earnings": "Pendapatan tetap ada di akun Anda. Jika Anda memasang Vouch Compute lagi, komputer ini didaftarkan sebagai perangkat baru.",
+      "confirm": "Hapus instalan Vouch Compute sekarang? Aplikasi akan ditutup, dan tindakan ini tidak dapat dibatalkan.",
+      "now": "Hapus instalan sekarang",
+      "cancel": "Batal",
+      "started": "Menghapus instalan Vouch Compute…"
     }
   },
   "toast": {

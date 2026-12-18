@@ -35,11 +35,17 @@
       "noneAvailable": "Tidak ada pembaruan yang tersedia",
       "rejected": "Pembaruan ditolak: {detail}",
       "refused": "Pembaruan tidak diterima: {detail}"
+    },
+    "uninstall": {
+      "notFound": "Program penghapus instalan tidak ditemukan di folder aplikasi. Hapus instalan Vouch Compute melalui pengaturan Windows.",
+      "failed": "Tidak dapat memulai penghapusan instalan: {detail}"
     }
   },
   "installer": {
     "stillRunning": "Agen Vouch Compute masih berjalan dan tidak dapat dihentikan, sehingga instalasi tidak dapat dilanjutkan. Coba lagi, atau mulai ulang komputer lalu jalankan penginstal sekali lagi.",
     "leftoverAfterRestart": "Instalan Vouch Compute telah dihapus, tetapi beberapa filenya masih digunakan. File tersebut akan dihapus saat Anda memulai ulang komputer:\n\n{path}",
-    "leftoverDeleteByHand": "Instalan Vouch Compute telah dihapus, tetapi beberapa filenya tidak dapat dihapus. Mulai ulang komputer, lalu hapus folder ini:\n\n{path}"
+    "leftoverDeleteByHand": "Instalan Vouch Compute telah dihapus, tetapi beberapa filenya tidak dapat dihapus. Mulai ulang komputer, lalu hapus folder ini:\n\n{path}",
+    "keepData": "Simpan model AI dan pengaturan untuk instalasi ulang",
+    "deleteData": "Hapus juga data aplikasi dan kunci perangkat"
   }
 }

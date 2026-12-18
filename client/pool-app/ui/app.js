@@ -551,6 +551,24 @@ function languageHtml(saved, system, locales) {
         ${locales.map((l) => opt(l.code, l.name, l.code, saved === l.code)).join("")}
       </select></div>`;
 }
+// "Uninstall Vouch Compute" (T-330). `kind` says how this copy was installed (build_info.uninstall): "windows" opens
+// the Windows uninstaller; "macos" and "appimage" remove everything, the app included; "package" (.deb) removes the
+// user's data and the user then removes the package. `open`: the confirmation step is showing.
+const UNINSTALL_TEXT = { windows: "settings.uninstall.windows", macos: "settings.uninstall.macos", appimage: "settings.uninstall.appimage", package: "settings.uninstall.package" };
+const UNINSTALL_PACKAGE_COMMAND = "sudo apt remove vouch-compute";
+function uninstallHtml(kind, open) {
+  if (!UNINSTALL_TEXT[kind]) return "";
+  const text = kind === "package" ? tx(UNINSTALL_TEXT[kind], { command: UNINSTALL_PACKAGE_COMMAND }) : tx(UNINSTALL_TEXT[kind]);
+  const body = open
+    ? `<div class="note note-danger" role="alert">${icon("alert")}<span>${tx("settings.uninstall.confirm")}</span></div>
+      <div class="row"><button type="button" class="btn btn-danger" id="uninstall-now">${icon("trash")}${tx("settings.uninstall.now")}</button>
+        <button type="button" class="btn btn-ghost" id="uninstall-cancel">${tx("settings.uninstall.cancel")}</button></div>`
+    : `<div class="row"><button type="button" class="btn btn-danger" id="uninstall-open">${icon("trash")}${tx("settings.uninstall.title")}</button></div>`;
+  return `<section class="card card-danger" aria-labelledby="un-h">${cardHead("un-h", "trash", tx("settings.uninstall.title"), "")}
+      <p class="small">${text}</p>
+      <p class="muted small">${tx("settings.uninstall.earnings")}</p>
+      ${body}</section>`;
+}
 // ---- pure (end)
 
 const TAURI = window.__TAURI__ && window.__TAURI__.core;
@@ -1138,8 +1156,10 @@ function renderSettings() {
     <section class="card card-danger" aria-labelledby="rm-h">${cardHead("rm-h", "trash", tx("settings.remove.title"), "")}
       <p class="small">${tx("settings.remove.text")}</p>
       <div class="row"><label class="row small" for="remove-confirm">${tx("settings.remove.confirmLabel", { word: REMOVE_WORD })}</label><input id="remove-confirm" class="input-narrow" data-keep autocomplete="off" dir="ltr"/>
-        <button type="button" class="btn btn-danger" id="remove-device">${icon("trash")}${tx("settings.remove.title")}</button></div></section>`;
+        <button type="button" class="btn btn-danger" id="remove-device">${icon("trash")}${tx("settings.remove.title")}</button></div></section>
+    ${TAURI ? uninstallHtml(buildInfo && buildInfo.uninstall, uninstallOpen) : ""}`;
 }
+let uninstallOpen = false;
 // the word typed to confirm removal stays the same in every language (the agent checks a fixed value)
 const REMOVE_WORD = "REMOVE";
 
@@ -1280,11 +1300,26 @@ document.addEventListener("click", async (e) => {
         return render({ force: true });
       }
       case "install-update": return await invoke("install_update");
+      case "uninstall-open":
+        uninstallOpen = true;
+        render({ force: true });
+        { const b = document.getElementById("uninstall-now"); if (b) b.focus(); }
+        return;
+      case "uninstall-cancel":
+        uninstallOpen = false;
+        render({ force: true });
+        { const b = document.getElementById("uninstall-open"); if (b) b.focus(); }
+        return;
+      case "uninstall-now":
+        btn.disabled = true;
+        announce(t("settings.uninstall.started"));
+        // the app quits once the uninstall has started; it does not come back
+        return await invoke("uninstall_app");
     }
   } catch (err) {
     announce(String(err));
     toast(String(err), "danger");
-    if (btn.id === "signin-start") btn.disabled = false;
+    if (btn.id === "signin-start" || btn.id === "uninstall-now") btn.disabled = false;
   }
 });
 

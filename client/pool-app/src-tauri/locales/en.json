@@ -35,11 +35,17 @@
       "noneAvailable": "No update is available",
       "rejected": "The update was rejected: {detail}",
       "refused": "The update was refused: {detail}"
+    },
+    "uninstall": {
+      "notFound": "The uninstaller was not found in the app's folder. Uninstall Vouch Compute from the Windows settings instead.",
+      "failed": "Could not start the uninstall: {detail}"
     }
   },
   "installer": {
     "stillRunning": "The Vouch Compute agent is still running and could not be stopped, so the installation cannot continue. Try again, or restart the computer and run the installer again.",
     "leftoverAfterRestart": "Vouch Compute was removed, but some of its files were still in use. They will be deleted when you restart the computer:\n\n{path}",
-    "leftoverDeleteByHand": "Vouch Compute was removed, but some of its files could not be deleted. Restart the computer, then delete this folder:\n\n{path}"
+    "leftoverDeleteByHand": "Vouch Compute was removed, but some of its files could not be deleted. Restart the computer, then delete this folder:\n\n{path}",
+    "keepData": "Keep downloaded AI models and settings for a reinstall",
+    "deleteData": "Also delete the app data and the device key"
   }
 }

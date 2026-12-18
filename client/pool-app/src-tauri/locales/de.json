@@ -35,11 +35,17 @@
       "noneAvailable": "Kein Update verfügbar",
       "rejected": "Das Update wurde zurückgewiesen: {detail}",
       "refused": "Das Update wurde abgelehnt: {detail}"
+    },
+    "uninstall": {
+      "notFound": "Das Deinstallationsprogramm wurde im Ordner der App nicht gefunden. Deinstallieren Sie Vouch Compute stattdessen über die Windows-Einstellungen.",
+      "failed": "Die Deinstallation konnte nicht gestartet werden: {detail}"
     }
   },
   "installer": {
     "stillRunning": "Der Agent von Vouch Compute läuft noch und konnte nicht beendet werden, daher kann die Installation nicht fortgesetzt werden. Versuchen Sie es erneut, oder starten Sie den Computer neu und führen Sie das Installationsprogramm noch einmal aus.",
     "leftoverAfterRestart": "Vouch Compute wurde deinstalliert, aber einige seiner Dateien waren noch in Gebrauch. Sie werden beim nächsten Neustart des Computers gelöscht:\n\n{path}",
-    "leftoverDeleteByHand": "Vouch Compute wurde deinstalliert, aber einige seiner Dateien konnten nicht gelöscht werden. Starten Sie den Computer neu und löschen Sie dann diesen Ordner:\n\n{path}"
+    "leftoverDeleteByHand": "Vouch Compute wurde deinstalliert, aber einige seiner Dateien konnten nicht gelöscht werden. Starten Sie den Computer neu und löschen Sie dann diesen Ordner:\n\n{path}",
+    "keepData": "KI-Modelle und Einstellungen für Neuinstallation behalten",
+    "deleteData": "Auch App-Daten und Geräteschlüssel löschen"
   }
 }

@@ -595,6 +595,18 @@
       "title": "移除此设备",
       "text": "从您的账户中移除这台电脑并删除其密钥。收益仍保留在您的账户中。此操作无法撤销；重新注册后它将成为一台新设备。",
       "confirmLabel": "输入 {word} 以确认"
+    },
+    "uninstall": {
+      "title": "卸载 Vouch Compute",
+      "windows": "打开 Windows 卸载程序。它会停止 Vouch Compute，从您的账户中移除这台电脑，并删除应用及其下载的 AI 模型、日志和设置。您可以选择保留模型和设置，以便日后重新安装。",
+      "macos": "停止 Vouch Compute，从您的账户中移除这台电脑，删除其下载的 AI 模型、日志、设置和登录时启动项，并将应用移到废纸篓。",
+      "appimage": "停止 Vouch Compute，从您的账户中移除这台电脑，并删除其下载的 AI 模型、日志、设置、登录时启动项和应用文件。",
+      "package": "停止 Vouch Compute，从您的账户中移除这台电脑，并删除其下载的 AI 模型、日志、设置和登录时启动项。然后用软件包管理器删除程序：{command}",
+      "earnings": "收益仍保留在您的账户中。如果您再次安装 Vouch Compute，这台电脑将注册为一台新设备。",
+      "confirm": "现在卸载 Vouch Compute？应用将关闭，此操作无法撤销。",
+      "now": "立即卸载",
+      "cancel": "取消",
+      "started": "正在卸载 Vouch Compute…"
     }
   },
   "toast": {

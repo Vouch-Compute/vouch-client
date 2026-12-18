@@ -1,0 +1,39 @@
+#!/bin/sh
+# Vouch Compute .deb, before the package is removed (T-330). dpkg passes "remove", "upgrade", "deconfigure" or
+# "failed-upgrade". On removal, stop the app, the agent and any job runner of every user: they run from /usr/bin, and
+# the agent keeps running after the app's window closes, so they would go on running from deleted files. An upgrade
+# keeps them: the updated app starts its agent again.
+set -e
+
+# Processes started from this package's programs (matched by executable path, so an AppImage copy is left alone).
+ours() {
+  for d in /proc/[0-9]*; do
+    e=$(readlink "$d/exe" 2>/dev/null) || continue
+    case "$e" in
+      /usr/bin/VouchCompute | /usr/bin/pool-core | /usr/bin/pool-runner | \
+        "/usr/bin/VouchCompute (deleted)" | "/usr/bin/pool-core (deleted)" | "/usr/bin/pool-runner (deleted)")
+        echo "${d#/proc/}" ;;
+    esac
+  done
+}
+
+case "$1" in
+  remove | deconfigure)
+    pids=$(ours)
+    if [ -n "$pids" ]; then
+      kill -TERM $pids 2>/dev/null || true
+      i=0
+      while [ $i -lt 20 ] && [ -n "$(ours)" ]; do
+        sleep 0.25
+        i=$((i + 1))
+      done
+      pids=$(ours)
+      [ -z "$pids" ] || kill -KILL $pids 2>/dev/null || true
+    fi
+    # unload the job runner's AppArmor profile while its file is still there
+    if command -v apparmor_parser >/dev/null 2>&1 && [ -f /etc/apparmor.d/vouchcompute-runner ]; then
+      apparmor_parser -R /etc/apparmor.d/vouchcompute-runner >/dev/null 2>&1 || true
+    fi
+    ;;
+esac
+exit 0

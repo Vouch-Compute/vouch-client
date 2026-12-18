@@ -7,7 +7,7 @@
 //
 // The installer itself is English-only (Tauri's own pages), so the hooks pick the text by the Windows display language
 // at run time ($VouchLang, the primary language id); anything not listed falls back to English. The message keeps the
-// ICU placeholder {path}, which becomes the install folder; in Arabic the path is wrapped in LRE/PDF marks so the
+// ICU placeholder {path}, which becomes the folders left behind ($R3); in Arabic the path is wrapped in LRE/PDF marks so the
 // folder path reads left to right inside the right-to-left message.
 import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -24,10 +24,10 @@ export const END = "; ---- END installer strings";
 
 const macroName = (key) => `VOUCH_TEXT_${key}`;
 
-/** A message as an NSIS double-quoted string; {path} becomes $INSTDIR. */
+/** A message as an NSIS double-quoted string; {path} becomes $R3, the folders left behind (one per line). */
 export function nsisString(text, code) {
   const esc = text.replace(/\$/g, "$$$$").replace(/"/g, '$\\"').replace(/\r?\n/g, "$\\r$\\n").replace(/\t/g, "$\\t");
-  const path = code === "ar" ? "‪$INSTDIR‬" : "$INSTDIR";
+  const path = code === "ar" ? "‪$R3‬" : "$R3";
   return `"${esc.replace(/\{path\}/g, path)}"`;
 }
 

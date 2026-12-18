@@ -46,6 +46,7 @@
         "displayLanguageSelector": false,
         "installerIcon": "icons/icon.ico",
         "installerHooks": "windows/hooks.nsh",
+        "customLanguageFiles": { "English": "windows/English.nsh" },
         "startMenuFolder": "Vouch Compute"
       },
       "webviewInstallMode": { "type": "embedBootstrapper", "silent": true }
@@ -58,6 +59,8 @@
     "linux": {
       "deb": {
         "depends": ["libwebkit2gtk-4.1-0", "libgtk-3-0"],
+        "preRemoveScript": "../packaging/linux/deb/prerm",
+        "postRemoveScript": "../packaging/linux/deb/postrm",
         "files": {
           "/etc/apparmor.d/vouchcompute-runner": "../packaging/linux/apparmor/vouchcompute-runner"
         }
