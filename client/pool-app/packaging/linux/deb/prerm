@@ -6,9 +6,12 @@
 set -e
 
 # Processes started from this package's programs (matched by executable path, so an AppImage copy is left alone).
+# The agent and the job runner are non-dumpable (no crash dumps), which hides /proc/<pid>/exe from root without
+# CAP_SYS_PTRACE (a container, for one): their argv[0] (/proc/<pid>/cmdline) is used then (T-337).
 ours() {
   for d in /proc/[0-9]*; do
-    e=$(readlink "$d/exe" 2>/dev/null) || continue
+    e=$(readlink "$d/exe" 2>/dev/null) || e=$(tr '\000' '\n' < "$d/cmdline" 2>/dev/null | head -n 1) || continue
+    [ -n "$e" ] || continue
     case "$e" in
       /usr/bin/VouchCompute | /usr/bin/pool-core | /usr/bin/pool-runner | \
         "/usr/bin/VouchCompute (deleted)" | "/usr/bin/pool-core (deleted)" | "/usr/bin/pool-runner (deleted)")
