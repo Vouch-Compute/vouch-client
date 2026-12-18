@@ -106,7 +106,7 @@ pub async fn connect(cfg: &Config) -> anyhow::Result<(WebSocketStream<Conn>, Opt
             let s = tokio_rustls::TlsConnector::from(Arc::new(tls)).connect(name, tcp).await?;
             Conn::Tls(Box::new(s))
         }
-        "ws" if cfg.allow_insecure_dev() && is_loopback(&host) => Conn::Plain(tcp),
+        "ws" if cfg.allow_loopback_plaintext() && is_loopback(&host) => Conn::Plain(tcp),
         other => anyhow::bail!("refusing {other}:// to {host}: TLS 1.3 (wss) required outside dev/loopback"),
     };
     let mut req = cfg.engine_ws_url.as_str().into_client_request()?;
@@ -382,7 +382,7 @@ fn goodbye_end(g: &pb::Goodbye) -> SessionEnd {
 
 /// Run one authenticated session until it ends.
 pub async fn run(deps: Arc<Deps>, mut ws: WebSocketStream<Conn>, edge: Option<EdgeBinding>) -> SessionEnd {
-    if !ws.get_ref().is_tls() && !deps.cfg.allow_insecure_dev() {
+    if !ws.get_ref().is_tls() && !deps.cfg.allow_loopback_plaintext() {
         return SessionEnd::ProtocolError("insecure transport outside dev".into());
     }
     let mut inbound = Inbound::new();
@@ -404,7 +404,7 @@ pub async fn run(deps: Arc<Deps>, mut ws: WebSocketStream<Conn>, edge: Option<Ed
     if let Err(e) = check_challenge_nonce(&deps, &challenge.nonce) {
         return SessionEnd::ProtocolError(e);
     }
-    let exporter = match session_binding(&ws, &challenge.nonce, edge.as_ref(), deps.cfg.allow_insecure_dev()) {
+    let exporter = match session_binding(&ws, &challenge.nonce, edge.as_ref(), deps.cfg.allow_loopback_plaintext()) {
         Ok(x) => x,
         Err(e) => return SessionEnd::ProtocolError(format!("exporter: {e}")),
     };
@@ -920,7 +920,7 @@ async fn handle_bench_offer(
     }
     // A dev server may sign workloads under 1200 s (VAULT_DEV_BENCHMARK_MIN_DURATION_S); only dev builds in dev
     // mode accept them. Release builds already refuse them when decoding the workload.
-    if w.min_duration_s < pool_proto::objects::MIN_BENCHMARK_DURATION_S && !deps.cfg.allow_insecure_dev() {
+    if w.min_duration_s < pool_proto::objects::MIN_BENCHMARK_DURATION_S && !deps.cfg.allow_short_benchmark() {
         return Err(decline(pb::DeclineReason::Other, m, "workload shorter than the release minimum"));
     }
     let d = *decision_rx.borrow();

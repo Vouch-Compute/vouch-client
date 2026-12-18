@@ -61,7 +61,10 @@
     },
     "setup": {
       "title": "正在设置此设备",
-      "sub": "正在将这台电脑的密钥注册到您的账户。"
+      "sub": "正在将这台电脑的密钥注册到您的账户。",
+      "stoppedTitle": "设置尚未完成",
+      "stoppedSub": "这台电脑已登录，但尚未注册。请继续设置以完成注册。",
+      "stoppedBlocked": "这台电脑的注册已停止。请继续设置，查看原因和后续步骤。"
     },
     "updateRequired": {
       "title": "需要更新",
@@ -456,7 +459,8 @@
     "pauseHour": "暂停 1 小时",
     "resumeNow": "立即恢复",
     "tryAgainNow": "立即重试",
-    "goToUpdates": "前往更新"
+    "goToUpdates": "前往更新",
+    "continueSetup": "继续设置"
   },
   "loading": {
     "starting": "正在启动 Vouch Compute…"

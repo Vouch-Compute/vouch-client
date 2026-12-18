@@ -166,6 +166,12 @@ jobs:
         run: |
           cargo build -p pool-runner --bin pool-runner
           if bash ci/release-marker-check.sh target/debug/pool-runner; then echo "the checker passed a dev-trust binary"; exit 1; fi
+      - name: Marker check refuses an e2e test build (T-337)
+        run: |
+          mkdir -p "$RUNNER_TEMP/e2e-bins"
+          cargo build -p pool-core --bin pool-core --no-default-features --features nvml,e2e
+          cp target/debug/pool-core "$RUNNER_TEMP/e2e-bins/"
+          if bash ci/release-marker-check.sh "$RUNNER_TEMP/e2e-bins"; then echo "the checker passed an e2e test build"; exit 1; fi
 
   # The desktop ONNX Runtime packs on their own OS (T-215, T-216): fetch this target's pack from the source pinned in
   # crates/pool-runner/packs.json (fails on any SHA-256 mismatch), then run the bge-m3 stand-in tests (tiny XLM-R

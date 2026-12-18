@@ -61,7 +61,10 @@
     },
     "setup": {
       "title": "このデバイスを設定中",
-      "sub": "このコンピューターの鍵をアカウントに登録しています。"
+      "sub": "このコンピューターの鍵をアカウントに登録しています。",
+      "stoppedTitle": "設定が完了していません",
+      "stoppedSub": "このコンピューターはサインイン済みですが、まだ登録されていません。設定を続けて登録してください。",
+      "stoppedBlocked": "このコンピューターの登録が停止しました。設定を続けて、理由と次の手順を確認してください。"
     },
     "updateRequired": {
       "title": "アップデートが必要です",
@@ -456,7 +459,8 @@
     "pauseHour": "1時間一時停止",
     "resumeNow": "今すぐ再開",
     "tryAgainNow": "今すぐ再試行",
-    "goToUpdates": "アップデートへ"
+    "goToUpdates": "アップデートへ",
+    "continueSetup": "設定を続ける"
   },
   "loading": {
     "starting": "Vouch Compute を起動中…"

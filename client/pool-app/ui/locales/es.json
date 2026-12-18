@@ -61,7 +61,10 @@
     },
     "setup": {
       "title": "Configurando este dispositivo",
-      "sub": "Registrando la clave de este equipo en tu cuenta."
+      "sub": "Registrando la clave de este equipo en tu cuenta.",
+      "stoppedTitle": "La configuración no ha terminado",
+      "stoppedSub": "Has iniciado sesión en este equipo, pero aún no está registrado. Continúa la configuración para registrarlo.",
+      "stoppedBlocked": "El registro de este equipo se detuvo. Continúa la configuración para ver el motivo y qué hacer."
     },
     "updateRequired": {
       "title": "Se necesita una actualización",
@@ -456,7 +459,8 @@
     "pauseHour": "Pausar 1 hora",
     "resumeNow": "Reanudar ahora",
     "tryAgainNow": "Reintentar ahora",
-    "goToUpdates": "Ir a actualizaciones"
+    "goToUpdates": "Ir a actualizaciones",
+    "continueSetup": "Continuar la configuración"
   },
   "loading": {
     "starting": "Iniciando Vouch Compute…"

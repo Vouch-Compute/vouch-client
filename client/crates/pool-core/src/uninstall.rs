@@ -561,9 +561,21 @@ fn all_pids() -> Vec<u32> {
     std::fs::read_dir("/proc").map(|rd| rd.flatten().filter_map(|e| e.file_name().to_str().and_then(|n| n.parse().ok())).collect()).unwrap_or_default()
 }
 
+/// The process's program. The agent and the job runner make themselves non-dumpable (no crash dump may carry hardware
+/// identifiers or job data), and the kernel then hides `/proc/<pid>/exe` from everyone without CAP_SYS_PTRACE: from
+/// their own user always, and from root in a container. The end-to-end suite found the agent still running after an
+/// uninstall because of this (T-337). For those processes the path they were started with (argv[0], from
+/// `/proc/<pid>/cmdline`) is used. [`stop_agents`] only ever signals this user's own processes, so a process that names
+/// itself like ours can only get its own user's process stopped.
 #[cfg(target_os = "linux")]
 fn program_of(pid: u32) -> Option<PathBuf> {
-    std::fs::read_link(format!("/proc/{pid}/exe")).ok()
+    if let Ok(p) = std::fs::read_link(format!("/proc/{pid}/exe")) {
+        return Some(p);
+    }
+    let cmd = std::fs::read(format!("/proc/{pid}/cmdline")).ok()?;
+    let argv0 = cmd.split(|b| *b == 0).next().filter(|a| a.starts_with(b"/"))?;
+    use std::os::unix::ffi::OsStrExt;
+    Some(PathBuf::from(std::ffi::OsStr::from_bytes(argv0)))
 }
 
 #[cfg(target_os = "macos")]

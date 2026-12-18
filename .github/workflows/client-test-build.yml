@@ -9,6 +9,12 @@
 # Started by hand only (macOS minutes cost 10x): "Run workflow" on a branch (once this file is on main), or a label on a
 # pull request: `test-build` (macOS), `test-build-windows` (Windows) or `test-build-all` (all three). Remove and re-add
 # the label for a new build of the same PR.
+#
+# E2E GREEN FIRST (owner rule, T-337): no test build goes to the owner unless the packaged-app end-to-end suite
+# (client-e2e.yml, client/e2e) is green for the same commit on Windows and Linux. The `e2e` job below runs it first and
+# every build job needs it, so a red suite means no artifact. Do not hand the owner an artifact from any other run, do
+# not remove the `needs`, and do not mark the suite's steps as allowed to fail. A suite failure that is not about the
+# change is fixed (or the suite is fixed) before the build, never skipped.
 name: client-test-build
 
 on:
@@ -35,8 +41,16 @@ env:
   RUST_TOOLCHAIN: "1.98.1"
 
 jobs:
+  # the gate: the packaged-app E2E suite on Windows and Linux, for this commit (see the header)
+  e2e:
+    if: ${{ !startsWith(github.ref, 'refs/tags/') && (github.event_name == 'workflow_dispatch' || contains(fromJSON('["test-build","test-build-windows","test-build-all"]'), github.event.label.name)) }}
+    uses: ./.github/workflows/client-e2e.yml
+    with:
+      gate: true
+
   test-build:
     name: test-build-${{ matrix.name }}
+    needs: e2e
     # tags belong to client-release; a test build is never made from a release tag
     if: ${{ !startsWith(github.ref, 'refs/tags/') && (github.event_name == 'workflow_dispatch' || contains(fromJSON('["test-build","test-build-windows","test-build-all"]'), github.event.label.name)) }}
     runs-on: ${{ matrix.os }}

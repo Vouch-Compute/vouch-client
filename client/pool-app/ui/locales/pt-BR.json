@@ -61,7 +61,10 @@
     },
     "setup": {
       "title": "Configurando este dispositivo",
-      "sub": "Registrando a chave deste computador na sua conta."
+      "sub": "Registrando a chave deste computador na sua conta.",
+      "stoppedTitle": "A configuração não terminou",
+      "stoppedSub": "Você entrou neste computador, mas ele ainda não está registrado. Continue a configuração para registrá-lo.",
+      "stoppedBlocked": "O registro deste computador parou. Continue a configuração para ver o motivo e o que fazer."
     },
     "updateRequired": {
       "title": "Atualização necessária",
@@ -456,7 +459,8 @@
     "pauseHour": "Pausar por 1 hora",
     "resumeNow": "Retomar agora",
     "tryAgainNow": "Tentar de novo agora",
-    "goToUpdates": "Ir para atualizações"
+    "goToUpdates": "Ir para atualizações",
+    "continueSetup": "Continuar a configuração"
   },
   "loading": {
     "starting": "Iniciando o Vouch Compute…"

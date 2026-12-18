@@ -31,6 +31,7 @@ inside a locked-down sandbox, and it shows earnings as honest estimates, never a
 - [What the sandbox protects](#-what-the-sandbox-protects)
 - [System requirements](#-system-requirements)
 - [Build from source](#-build-from-source)
+- [Testing](#-testing)
 - [Important links](#-important-links)
 - [Contributing](#-contributing)
 - [Security](#-security)
@@ -185,6 +186,34 @@ development keys.
 | `proto/node.proto` | the protocol definition |
 
 </details>
+
+## 🧪 Testing
+
+Four levels, from fastest to closest to a real computer:
+
+| Level | What | Where |
+|---|---|---|
+| Unit | one module with fresh temporary folders | `cargo test --workspace`, `client/pool-app/tests/*.test.js` |
+| Integration | the real agent in-process against mock servers (dev build) | `client/crates/pool-core/tests` |
+| Installer scripts | the NSIS hooks and the .deb scripts with stand-in programs | `nsis-hooks.test.js`, `deb-scripts.test.sh` |
+| **Packaged-app E2E** | the installed app, its real installer and uninstaller, against local mock servers | `client/e2e` |
+
+The packaged-app end-to-end suite (`client/e2e/README.md`) installs an e2e test build of the app with its real
+installer, drives the window through WebDriver in English and Arabic, and checks files, the registry, login items and
+processes across install, sign-in, registration, benchmark, uninstall (delete and keep), reinstall over leftovers and an
+upgrade from the last release. The e2e build is the release configuration with loopback endpoints and the local mock's
+keys; it cannot be built as a release, and the release checks refuse its binaries. The suite runs only on a disposable
+machine (a CI runner or a throwaway container) with no Vouch Compute on it, because it installs and wipes the real app:
+
+```bash
+# Linux, in a throwaway container (safe on a computer with Vouch Compute installed)
+docker run --rm -v "$PWD:/src:ro" -v "$PWD/e2e-out:/out" rust:1.98.1-bookworm bash /src/client/e2e/ci/linux-container.sh
+```
+
+**E2E green before any test build (owner rule).** No test build goes to the owner unless the packaged-app suite is green
+for that commit on Windows and Linux. `client-test-build.yml` runs it (`client-e2e.yml`) before building and every
+build job depends on it; a red suite means no artifact. The suite also runs on every pull request that touches the
+client. macOS is built and checked on the `e2e-macos` label (macOS minutes cost more).
 
 ## 🔗 Important links
 

@@ -4338,6 +4338,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "pool-e2e-mock"
+version = "0.3.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "p256",
+ "pool-proto",
+ "pool-runner",
+ "prost",
+ "rand_core 0.6.4",
+ "serde",
+ "serde_json",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
 name = "pool-proto"
 version = "0.3.0"
 dependencies = [

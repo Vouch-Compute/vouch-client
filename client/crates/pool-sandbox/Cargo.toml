@@ -10,6 +10,8 @@ publish.workspace = true
 [features]
 # Dev builds only: pass POOL_DEV_TRUST_ROOTS through to the sandboxed runner.
 dev-trust = []
+# The e2e test build (T-337): pass POOL_E2E_TRUST_ROOTS through to the sandboxed runner.
+e2e = []
 
 [dependencies]
 serde.workspace = true

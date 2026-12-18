@@ -155,7 +155,8 @@ fn local_day() -> u64 {
 pub fn vault_http_client(builder: reqwest::ClientBuilder) -> anyhow::Result<reqwest::Client> {
     Ok(builder
         .redirect(reqwest::redirect::Policy::none())
-        .https_only(!cfg!(feature = "dev-trust"))
+        // the e2e test build talks to loopback mock servers only (Config::pinned_to_loopback)
+        .https_only(!cfg!(feature = "dev-trust") && !cfg!(feature = "e2e"))
         .user_agent(concat!("vouch-core/", env!("CARGO_PKG_VERSION")))
         .build()?)
 }
@@ -1226,7 +1227,7 @@ impl Agent {
     /// sign-in) over the account server's TLS connection. Nothing local and nothing from the job server decides it.
     pub async fn check_device_with_server(&self, device_id: &str) -> DeviceCheck {
         // belt and braces: release builds are pinned to the https host (`Config::pinned_to_release`)
-        if !self.cfg.vault_url.starts_with("https://") && !self.cfg.allow_insecure_dev() {
+        if !self.cfg.vault_url.starts_with("https://") && !self.cfg.allow_loopback_plaintext() {
             return DeviceCheck::Unknown("the account server is not reached over https".into());
         }
         let token = match self.access_token().await {

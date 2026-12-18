@@ -19,6 +19,8 @@ onnx = ["dep:ort", "dep:claxon", "dep:tokenizers"]
 # whisper.cpp transcription via whisper-rs (manifest runtime "whisper.cpp"); needs cmake + a C++ compiler.
 whisper = ["dep:whisper-rs", "dep:claxon"]
 dev-trust = ["pool-proto/dev-trust"]
+# The e2e test build (T-337): manifests verify under the mock's roots (POOL_E2E_TRUST_ROOTS). Never shipped.
+e2e = ["pool-proto/e2e"]
 # Candle on NVIDIA GPUs through CUDA (Linux; built in an nvidia/cuda devel image, needs nvcc). The device
 # is chosen at run time: CUDA when a GPU is usable, the CPU otherwise. Not buildable on the Windows GNU toolchain
 # (nvcc needs MSVC); Windows GPUs use the DirectML pack instead (`accel.rs`).

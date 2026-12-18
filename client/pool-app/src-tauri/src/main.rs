@@ -6,6 +6,9 @@
 //! opened in the browser. Earnings views show server snapshots only.
 
 mod core_client;
+// tests build it everywhere; only the e2e test build on Windows uses it
+#[cfg(any(test, all(app_e2e, windows)))]
+mod e2e_webdriver;
 mod i18n;
 #[cfg(test)]
 mod ipc_review;
@@ -61,6 +64,11 @@ async fn open_link(app: AppHandle, kind: String) -> Result<(), String> {
 fn build_info() -> Value {
     let mut v = updater::info();
     v["uninstall"] = Value::from(uninstall::kind());
+    // the e2e test build's marker: the release marker check refuses any binary that carries it (T-337)
+    #[cfg(app_e2e)]
+    {
+        v["e2e"] = Value::from("VOUCH-E2E-BUILD app shell");
+    }
     v
 }
 
@@ -155,6 +163,11 @@ fn show_main(app: &AppHandle) {
 }
 
 fn main() {
+    #[allow(unused_mut)]
+    let mut context = tauri::generate_context!();
+    // the e2e test build under Edge WebDriver creates its window itself (see e2e_webdriver.rs)
+    #[cfg(all(app_e2e, windows))]
+    let automation = e2e_webdriver::take(&mut context);
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main(app)))
         .plugin(tauri_plugin_opener::init())
@@ -173,7 +186,11 @@ fn main() {
             i18n_messages,
             uninstall_app
         ])
-        .setup(|app| {
+        .setup(move |app| {
+            #[cfg(all(app_e2e, windows))]
+            if let Some(a) = &automation {
+                a.create_main(app)?;
+            }
             // the window starts hidden (tauri.conf.json); show it unless the login item started the app
             if !std::env::args().any(|a| a == BACKGROUND_ARG) {
                 show_main(app.handle());
@@ -228,6 +245,6 @@ fn main() {
                 let _ = window.hide();
             }
         })
-        .run(tauri::generate_context!())
+        .run(context)
         .expect("error while running Vouch Compute");
 }
