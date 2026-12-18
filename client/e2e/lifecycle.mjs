@@ -19,6 +19,7 @@ async function open(ctx) {
     ctx.session = null;
   }
   ctx.session = await ctx.driver.session(ctx.p.appExe, {
+    userDataFolder: ctx.p.webviewDataFolder,
     beforeAttempt: async () => {
       await ctx.p.killApp();
       log(`starting the app; ours running: ${JSON.stringify(await ctx.p.processes())}`);

@@ -62,11 +62,14 @@ export class TauriDriver {
   }
 
   /** Launch the app at `application` (a new process) and attach to its main window. `beforeAttempt` runs before each
-   * try: a failed try can leave its app running, and a second copy would hand over to it (single instance) and exit. */
-  async session(application, { beforeAttempt } = {}) {
-    // Windows: without `webviewOptions` tauri-driver passes none to msedgedriver, which then starts the app as if it
-    // were the Edge browser and waits for a DevToolsActivePort file that WebView2 never writes ("session not created")
-    const tauri = process.platform === "win32" ? { application, webviewOptions: {} } : { application };
+   * try: a failed try can leave its app running, and a second copy would hand over to it (single instance) and exit.
+   * `userDataFolder` (Windows): the WebView2 user data folder the app uses itself. */
+  async session(application, { beforeAttempt, userDataFolder } = {}) {
+    // Windows: msedgedriver gives the app a new temporary WebView2 profile for every session unless `userDataFolder`
+    // names one. The app's own folder keeps the page's storage across restarts, as on a real computer.
+    const tauri = process.platform === "win32"
+      ? { application, webviewOptions: userDataFolder ? { userDataFolder } : {} }
+      : { application };
     const caps = { capabilities: { alwaysMatch: { browserName: "wry", "tauri:options": tauri } } };
     // The first start of a new unsigned exe can be held by antivirus for half a minute (T-330): a generous limit,
     // with the time it took logged so a slow start is visible rather than hidden.

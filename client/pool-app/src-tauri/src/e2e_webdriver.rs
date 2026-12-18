@@ -8,7 +8,8 @@
 //! its own additional arguments and data folder through the WebView2 API, and the runtime then ignores the
 //! environment: the browser starts without a debugging port in the app's own folder, and the session fails with
 //! "DevToolsActivePort file doesn't exist". So the e2e build creates its main window itself, with wry's arguments and
-//! msedgedriver's merged and msedgedriver's folder.
+//! msedgedriver's merged and msedgedriver's folder. The suite names the app's own data folder as that folder
+//! (`webviewOptions.userDataFolder`), so the page keeps its storage across restarts as it does on a real computer.
 #![cfg_attr(not(all(app_e2e, windows)), allow(dead_code))]
 
 use std::path::PathBuf;

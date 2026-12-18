@@ -22,6 +22,8 @@ class Windows {
   dataDir = join(process.env.LOCALAPPDATA || "", BUNDLE_ID);
   roamingDir = join(process.env.APPDATA || "", BUNDLE_ID);
   appExe = join(this.installDir, "VouchCompute.exe");
+  /** Where the app keeps its WebView2 profile (Tauri's default: the data folder; WebView2 adds `EBWebView`). */
+  webviewDataFolder = this.dataDir;
   uninstallKey = `HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\${PRODUCT}`;
 
   async installed() {
