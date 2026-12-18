@@ -9,6 +9,8 @@ members = [
   "crates/pool-runner",
   "crates/pool-sandbox",
   "pool-app/src-tauri",
+  # test tool of the packaged-app end-to-end suite (client/e2e): never bundled or shipped
+  "e2e/mock",
 ]
 # `cargo test` at the root builds the agent crates only. The Tauri shell is built explicitly:
 #   cargo build -p pool-app      (or `cargo tauri build` from pool-app/src-tauri)
