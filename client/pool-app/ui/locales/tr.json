@@ -49,7 +49,8 @@
     "signedOut": {
       "title": "Oturum kapalı",
       "sub": "Bu bilgisayarın doğrulanmış iş alabilmesi için oturum açın.",
-      "authFailed": "Bu cihaz tanınmadı. Yeniden kaydetmek için tekrar oturum açın."
+      "authFailed": "Bu cihaz tanınmadı. Yeniden kaydetmek için tekrar oturum açın.",
+      "removed": "Bu cihaz hesabınızdan kaldırıldı. Bu bilgisayarı yeni bir cihaz olarak eklemek için tekrar oturum açın."
     },
     "offline": {
       "title": "Çevrimdışı",

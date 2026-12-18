@@ -49,7 +49,8 @@
     "signedOut": {
       "title": "Tidak masuk",
       "sub": "Masuk agar komputer ini bisa menerima pekerjaan terverifikasi.",
-      "authFailed": "Perangkat ini tidak dikenali. Masuk lagi untuk mendaftarkannya ulang."
+      "authFailed": "Perangkat ini tidak dikenali. Masuk lagi untuk mendaftarkannya ulang.",
+      "removed": "Perangkat ini telah dihapus dari akun Anda. Masuk lagi untuk menambahkan komputer ini sebagai perangkat baru."
     },
     "offline": {
       "title": "Tidak terhubung",

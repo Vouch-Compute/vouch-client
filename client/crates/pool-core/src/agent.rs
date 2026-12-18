@@ -147,6 +147,41 @@ fn local_day() -> u64 {
     (now_ms() / 60_000 - u64::from(minute)) / (24 * 60)
 }
 
+/// The "Is this a reinstall?" candidates in a `GET /v1/devices` answer: own devices of this OS that are not removed and
+/// that the server could let this computer replace. An owner node (`owner_node: true`, registered by an admin) or a
+/// device marked `replaceable: false` is left out (vault refuses it with `replace_not_confirmed`).
+pub fn replace_candidates_from(v: &Value, os: &str) -> Vec<ReplaceCandidate> {
+    v.get("data")
+        .and_then(Value::as_array)
+        .map(|a| {
+            a.iter()
+                .filter(|d| d.get("os").and_then(Value::as_str) == Some(os) && d.get("status").and_then(Value::as_str) != Some("revoked"))
+                .filter(|d| d.get("owner_node").and_then(Value::as_bool) != Some(true) && d.get("replaceable").and_then(Value::as_bool) != Some(false))
+                .filter_map(|d| {
+                    Some(ReplaceCandidate {
+                        device_id: d.get("device_id")?.as_str()?.to_string(),
+                        name: d.get("name").and_then(Value::as_str).unwrap_or("").chars().take(40).collect(),
+                        last_seen_day: d.get("last_seen_day").and_then(Value::as_str).map(str::to_string),
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// T-336: what the account server says about this registered device after the job server refused its session.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DeviceCheck {
+    /// `GET /v1/devices/{id}` (this account's own device, over the account server's TLS connection) answered with this
+    /// device id and `status: "revoked"`: removed on the web, by the app or by Vouch Compute. Final on the server.
+    Removed,
+    /// The server knows the device and it is not removed (active, probation, suspended...): the identity is kept.
+    Present(String),
+    /// No answer that proves anything (not signed in, sign-in expired, network or server error, a 404, an answer
+    /// about another device): the identity is kept and the session is retried as before.
+    Unknown(String),
+}
+
 /// The enrollment challenge with the key attestation computed for it.
 struct EnrollmentAttestation {
     challenge: crate::vault::EnrollmentChallenge,
@@ -326,6 +361,7 @@ impl Agent {
             st.device_id = Some(device_id.into());
             st.device_key_id = Some(self.key().device_key_id());
             st.trust_ceiling = Some(trust_ceiling.into());
+            st.removed_by_server = false;
         }
         self.save();
         self.status.update(|s| s.connection = Connection::Connecting);
@@ -456,6 +492,12 @@ impl Agent {
             match failure {
                 Some(err) => tracing::info!("session ended: {end:?}; reason: {err}"),
                 None => tracing::info!("session ended: {end:?}"),
+            }
+            // T-336: a refused session is only a trigger; the account server decides whether the device is gone. If it
+            // is, the dead identity is forgotten and this loop waits for a new registration instead of retrying forever.
+            if matches!(end, SessionEnd::AuthFailed | SessionEnd::Revoked) && self.forget_if_removed(&device_id).await {
+                attempt = 0;
+                continue;
             }
             let wait = match end {
                 SessionEnd::Reconnect(Some(d)) => d,
@@ -617,6 +659,7 @@ impl Agent {
     pub async fn signin_start(self: &Arc<Self>) -> anyhow::Result<SignIn> {
         // an enrollment still running (resumed at start) must not overwrite the new sign-in's code
         self.enroll_gen.send_modify(|g| *g += 1);
+        self.clear_removed_note();
         let dc: DeviceCode = self.vault.device_authorization(&crate::vault::DeviceLinkInfo::this_device()).await?;
         let st = SignIn::Pending {
             user_code: dc.user_code.clone(),
@@ -661,7 +704,12 @@ impl Agent {
             }
             .await;
             match result {
-                Ok(()) => me.continue_enrollment(None).await,
+                Ok(()) => {
+                    // T-336: a registered device whose session is being refused is checked again now that the
+                    // account server can be asked (the session loop is sleeping out its back-off)
+                    me.wake.notify_waiters();
+                    me.continue_enrollment(None).await
+                }
                 Err(e) => me.set_signin(SignIn::Error { message: e.to_string(), code: None }),
             }
         });
@@ -883,26 +931,13 @@ impl Agent {
     }
 
     /// Own, non-revoked devices with this OS: the ones this computer may be a reinstall of (the server confirms by a
-    /// strong hardware match, so a wrong choice is refused, never applied).
+    /// strong hardware match, so a wrong choice is refused, never applied). T-336: devices the server can never let an
+    /// app registration replace are not offered ([`replace_candidates_from`]). With no candidate left, this computer
+    /// registers as a new device directly.
     async fn replace_candidates(&self) -> anyhow::Result<Vec<ReplaceCandidate>> {
         let token = self.access_token().await?;
         let v = self.vault.devices(&token).await?;
-        let os = platform::os_name();
-        Ok(v.get("data")
-            .and_then(Value::as_array)
-            .map(|a| {
-                a.iter()
-                    .filter(|d| d.get("os").and_then(Value::as_str) == Some(os) && d.get("status").and_then(Value::as_str) != Some("revoked"))
-                    .filter_map(|d| {
-                        Some(ReplaceCandidate {
-                            device_id: d.get("device_id")?.as_str()?.to_string(),
-                            name: d.get("name").and_then(Value::as_str).unwrap_or("").chars().take(40).collect(),
-                            last_seen_day: d.get("last_seen_day").and_then(Value::as_str).map(str::to_string),
-                        })
-                    })
-                    .collect()
-            })
-            .unwrap_or_default())
+        Ok(replace_candidates_from(&v, platform::os_name()))
     }
 
     // ------------------------------------------------------------------ hardware identifiers
@@ -1163,6 +1198,104 @@ impl Agent {
         Ok(())
     }
 
+    // ------------------------------------------------------------------ T-336: a device removed elsewhere
+
+    /// Ask the account server whether `device_id` still exists. Only a positive answer about this very device counts:
+    /// the request is the account's own authenticated read (`GET /v1/devices/{id}`, bearer token from the saved
+    /// sign-in) over the account server's TLS connection. Nothing local and nothing from the job server decides it.
+    pub async fn check_device_with_server(&self, device_id: &str) -> DeviceCheck {
+        // belt and braces: release builds are pinned to the https host (`Config::pinned_to_release`)
+        if !self.cfg.vault_url.starts_with("https://") && !self.cfg.allow_insecure_dev() {
+            return DeviceCheck::Unknown("the account server is not reached over https".into());
+        }
+        let token = match self.access_token().await {
+            Ok(t) => t,
+            // not signed in, or the sign-in expired (`access_token` forgets a refused one, the device stays)
+            Err(e) => return DeviceCheck::Unknown(format!("no sign-in to ask the account server with: {e}")),
+        };
+        match self.vault.device(&token, device_id).await {
+            Ok(v) => {
+                if v.get("device_id").and_then(Value::as_str) != Some(device_id) {
+                    return DeviceCheck::Unknown("the account server answered about another device".into());
+                }
+                match v.get("status").and_then(Value::as_str) {
+                    Some("revoked") => DeviceCheck::Removed,
+                    Some(s) => DeviceCheck::Present(s.to_string()),
+                    None => DeviceCheck::Unknown("the account server's answer has no status".into()),
+                }
+            }
+            Err(e) => DeviceCheck::Unknown(e.to_string()),
+        }
+    }
+
+    /// After a refused session (`AUTH_FAILED` at Hello, or a `REVOKED` goodbye): if the account server confirms
+    /// that this device was removed, forget its identity ([`Self::forget_removed_device`]) and return `true`.
+    pub async fn forget_if_removed(&self, device_id: &str) -> bool {
+        match self.check_device_with_server(device_id).await {
+            DeviceCheck::Removed => match self.forget_removed_device(device_id) {
+                Ok(done) => done,
+                Err(e) => {
+                    tracing::error!("this device was removed on the server, but its identity could not be forgotten: {e:#}");
+                    false
+                }
+            },
+            DeviceCheck::Present(status) => {
+                tracing::info!("session refused, but the account server lists this device as {status}: keeping it");
+                false
+            }
+            DeviceCheck::Unknown(why) => {
+                tracing::info!("session refused; the device's status could not be confirmed ({why}): keeping it");
+                false
+            }
+        }
+    }
+
+    /// The device `device_id` no longer exists on the server: forget everything that identifies it, as "Keep downloaded
+    /// models and settings" does at uninstall ([`State::settings_only`]): the device id, the device key (TPM key or
+    /// sealed file), the sign-in, the consent and the benchmark. The settings, the KeySet floor and the downloaded
+    /// models stay. The app then shows the signed-out screen with a note (`removed_by_server`). Returns `false` when
+    /// this computer was registered again meanwhile (nothing is touched).
+    fn forget_removed_device(&self, device_id: &str) -> anyhow::Result<bool> {
+        if self.state.lock().unwrap().device_id.as_deref() != Some(device_id) {
+            return Ok(false);
+        }
+        // The key first: if it cannot be deleted, the identity is kept and the next refused session tries again.
+        let old = self.key();
+        old.destroy()?;
+        *self.access.lock().unwrap() = None;
+        *self.refresh_failure.lock().unwrap() = None;
+        {
+            let mut st = self.state.lock().unwrap();
+            let mut kept = st.settings_only();
+            kept.removed_by_server = true;
+            *st = kept;
+        }
+        self.save();
+        let fresh = identity::load_or_create(&self.data_dir, self.cfg.prefer_tpm, None)?;
+        *self.key.write().unwrap() = fresh;
+        self.stop_tx.send_modify(|n| *n += 1);
+        self.enroll_gen.send_modify(|g| *g += 1);
+        self.set_signin(SignIn::Idle);
+        self.status.update(|s| {
+            s.connection = Connection::NotSignedIn;
+            s.notices = Default::default();
+            s.reconnect_in_s = None;
+            s.reconnect_attempts = 0;
+            s.last_error = None;
+        });
+        self.wake.notify_waiters();
+        tracing::warn!("the account server says this device was removed: its identity was forgotten; sign in to add this computer as a new device");
+        Ok(true)
+    }
+
+    /// The note about a device removed elsewhere is shown until the user signs in or registers again.
+    fn clear_removed_note(&self) {
+        let changed = std::mem::take(&mut self.state.lock().unwrap().removed_by_server);
+        if changed {
+            self.save();
+        }
+    }
+
     // ------------------------------------------------------------------ "Recover my account"
 
     /// Sign a `RecoveryProof` for the case code the user typed (shown by the web's `/recover`) and send it.
@@ -1306,6 +1439,8 @@ impl Agent {
             "status": status,
             "signed_in": st.refresh_token_sealed.is_some(),
             "device_id": self.device_id(),
+            // T-336: this device was removed on the server and forgotten here; the app says so on the signed-out screen
+            "device_removed": st.removed_by_server,
             "trust_ceiling": st.trust_ceiling,
             "key_storage": key.storage(),
             "settings": st.settings,

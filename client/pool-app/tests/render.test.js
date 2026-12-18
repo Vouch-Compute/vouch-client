@@ -33,6 +33,11 @@ for (const [s, key, title, action] of cases) {
 // the internal wire value "tally" means "Paused by Vouch Compute"; the app offers no resume for it
 const tally = hero(snap({ notices: { paused_by: "tally" } }));
 if (tally.key !== "paused" || !tally.sub.includes("Paused by Vouch Compute") || tally.action !== null) fail("tally pause");
+// T-336: a device the server removed is forgotten; the signed-out hero says why and offers sign-in
+const removed = hero(snap({ connection: "not_signed_in" }, { device_removed: true }));
+if (removed.key !== "signed_out" || removed.action !== "signin" || !removed.sub.includes("removed from your account") || !removed.sub.includes("new device"))
+  fail(`removed device: got ${JSON.stringify(removed)}`);
+if (hero(snap({ connection: "not_signed_in" }, { device_removed: false })).sub.includes("removed")) fail("removed note shown without device_removed");
 // an expired local pause is not "paused"
 if (hero(snap({}, { settings: { paused_until_ms: now - 1000 } })).key !== "idle") fail("expired pause still shown as paused");
 

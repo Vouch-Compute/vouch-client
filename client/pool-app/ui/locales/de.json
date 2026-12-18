@@ -49,7 +49,8 @@
     "signedOut": {
       "title": "Abgemeldet",
       "sub": "Melden Sie sich an, damit dieser Computer verifizierte Arbeit übernehmen kann.",
-      "authFailed": "Dieses Gerät wurde nicht erkannt. Melden Sie sich erneut an, um es neu zu registrieren."
+      "authFailed": "Dieses Gerät wurde nicht erkannt. Melden Sie sich erneut an, um es neu zu registrieren.",
+      "removed": "Dieses Gerät wurde aus Ihrem Konto entfernt. Melden Sie sich erneut an, um diesen Computer als neues Gerät hinzuzufügen."
     },
     "offline": {
       "title": "Offline",

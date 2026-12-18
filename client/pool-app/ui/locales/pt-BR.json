@@ -49,7 +49,8 @@
     "signedOut": {
       "title": "Você saiu da conta",
       "sub": "Entre na sua conta para que este computador possa receber trabalho verificado.",
-      "authFailed": "Este dispositivo não foi reconhecido. Entre novamente para registrá-lo de novo."
+      "authFailed": "Este dispositivo não foi reconhecido. Entre novamente para registrá-lo de novo.",
+      "removed": "Este dispositivo foi removido da sua conta. Entre novamente para adicionar este computador como um novo dispositivo."
     },
     "offline": {
       "title": "Sem conexão",

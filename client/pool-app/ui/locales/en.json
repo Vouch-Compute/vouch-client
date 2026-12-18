@@ -49,7 +49,8 @@
     "signedOut": {
       "title": "Signed out",
       "sub": "Sign in so this computer can take verified work.",
-      "authFailed": "This device was not recognised. Sign in again to re-register it."
+      "authFailed": "This device was not recognised. Sign in again to re-register it.",
+      "removed": "This device was removed from your account. Sign in again to add this computer as a new device."
     },
     "offline": {
       "title": "Offline",

@@ -121,6 +121,8 @@ function heroState(s, now) {
   const d = st.decision || {};
   const set = s.settings || {};
   const n = st.notices || {};
+  // T-336: the server said this device was removed, so the agent forgot it; a new sign-in adds it as a new device
+  if (c === "not_signed_in" && s.device_removed) return { key: "signed_out", tone: "warn", icon: "user", title: t("hero.signedOut.title"), sub: t("hero.signedOut.removed"), action: "signin" };
   if (c === "not_signed_in") return { key: "signed_out", tone: "muted", icon: "user", title: t("hero.signedOut.title"), sub: t("hero.signedOut.sub"), action: "signin" };
   if (c === "auth_failed") return { key: "signed_out", tone: "danger", icon: "user", title: t("hero.signedOut.title"), sub: t("hero.signedOut.authFailed"), action: "signin" };
   if (c === "offline" || c === "connecting") {

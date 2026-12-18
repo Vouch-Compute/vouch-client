@@ -49,7 +49,8 @@
     "signedOut": {
       "title": "Sesión cerrada",
       "sub": "Inicia sesión para que este equipo pueda recibir trabajo verificado.",
-      "authFailed": "No se reconoció este dispositivo. Vuelve a iniciar sesión para registrarlo de nuevo."
+      "authFailed": "No se reconoció este dispositivo. Vuelve a iniciar sesión para registrarlo de nuevo.",
+      "removed": "Este dispositivo se eliminó de tu cuenta. Vuelve a iniciar sesión para añadir este equipo como un dispositivo nuevo."
     },
     "offline": {
       "title": "Sin conexión",

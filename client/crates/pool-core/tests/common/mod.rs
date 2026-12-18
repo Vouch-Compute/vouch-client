@@ -62,6 +62,11 @@ pub struct V {
     pub access_ttl_s: Mutex<Option<u64>>,
     /// What `GET /v1/keys` serves (`None`: 404).
     pub keyset: Mutex<Option<Vec<u8>>>,
+    /// `GET /v1/devices/{id}` requests, the bearer tokens they carried, and a forced answer `(status, body)`. Without
+    /// one the device is looked up in `listed` (404 `not_found` when absent), as vault scopes it to the account.
+    pub device_reads: AtomicUsize,
+    pub device_read_tokens: Mutex<Vec<String>>,
+    pub device_answer: Mutex<Option<(u16, J)>>,
 }
 
 impl V {
@@ -230,6 +235,19 @@ async fn list_devices(State(v): State<Arc<V>>) -> impl IntoResponse {
     Json(json!({ "data": v.listed.lock().unwrap().clone() }))
 }
 
+async fn get_device(State(v): State<Arc<V>>, Path(id): Path<String>, headers: axum::http::HeaderMap) -> axum::response::Response {
+    v.device_reads.fetch_add(1, Ordering::SeqCst);
+    let bearer = headers.get("authorization").and_then(|h| h.to_str().ok()).and_then(|h| h.strip_prefix("Bearer ")).unwrap_or("").to_string();
+    v.device_read_tokens.lock().unwrap().push(bearer);
+    if let Some((status, body)) = v.device_answer.lock().unwrap().clone() {
+        return (StatusCode::from_u16(status).unwrap(), Json(body)).into_response();
+    }
+    match v.listed.lock().unwrap().iter().find(|d| d["device_id"] == id.as_str()) {
+        Some(d) => Json(d.clone()).into_response(),
+        None => err(404, "not_found"),
+    }
+}
+
 async fn control(State(v): State<Arc<V>>, Path(id): Path<String>, Json(b): Json<J>) -> axum::response::Response {
     let Some(key) = v.devices.lock().unwrap().get(&id).copied() else { return err(404, "not_found") };
     let raw = keys::b64_decode(b["control"].as_str().unwrap_or("")).unwrap_or_default();
@@ -330,6 +348,7 @@ pub async fn spawn_vault() -> (Arc<V>, String) {
         .route("/oauth2/token", post(token))
         .route("/v1/devices/enrollment-challenges", post(challenge))
         .route("/v1/devices", post(register).get(list_devices))
+        .route("/v1/devices/{id}", get(get_device))
         .route("/v1/devices/{id}/control", post(control))
         .route("/v1/devices/{id}/hw-ids", post(hw_ids))
         .route("/v1/devices/{id}/key-rotations", post(rotate))

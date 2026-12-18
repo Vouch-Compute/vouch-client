@@ -49,7 +49,8 @@
     "signedOut": {
       "title": "Déconnecté",
       "sub": "Connectez-vous pour que cet ordinateur puisse recevoir du travail vérifié.",
-      "authFailed": "Cet appareil n’a pas été reconnu. Reconnectez-vous pour l’enregistrer à nouveau."
+      "authFailed": "Cet appareil n’a pas été reconnu. Reconnectez-vous pour l’enregistrer à nouveau.",
+      "removed": "Cet appareil a été supprimé de votre compte. Reconnectez-vous pour ajouter cet ordinateur comme nouvel appareil."
     },
     "offline": {
       "title": "Hors ligne",

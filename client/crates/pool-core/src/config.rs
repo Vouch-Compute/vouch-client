@@ -203,6 +203,17 @@ pub struct State {
     /// Why enrollment of this unregistered computer stopped: "cancelled" (the user) or the server's refusal code. At
     /// start the agent then shows that instead of registering on its own. `None`: resume at start.
     pub enroll_stop: Option<String>,
+    /// T-336: the account server said this device was removed (status `revoked`), so its identity was forgotten. The
+    /// app shows the signed-out screen with a note; cleared by the next sign-in or registration.
+    pub removed_by_server: bool,
+}
+
+impl State {
+    /// What "Keep downloaded models and settings" keeps (T-330, T-336): the user's settings and the KeySet rollback
+    /// floor. Everything that identifies the device (id, key name, sign-in, e-mail, consent, benchmark) goes.
+    pub fn settings_only(&self) -> State {
+        State { settings: self.settings.clone(), keyset_max_version: self.keyset_max_version, ..State::default() }
+    }
 }
 
 /// The consent the user gave (or refused) in the app, with the exact text version shown.

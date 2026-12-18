@@ -87,8 +87,7 @@ pub const KEY_FILES: [&str; 2] = ["device-key.sealed", "device-key.rotating.seal
 pub fn keep_settings_only(data_dir: &Path) -> std::io::Result<()> {
     let old = State::load(data_dir);
     if data_dir.join("state.json").exists() {
-        let kept = State { settings: old.settings, keyset_max_version: old.keyset_max_version, ..State::default() };
-        kept.save(data_dir)?;
+        old.settings_only().save(data_dir)?;
     }
     for f in KEY_FILES.iter().chain(["control.token", "state.json.tmp"].iter()) {
         let _ = std::fs::remove_file(data_dir.join(f));
