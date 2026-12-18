@@ -15,7 +15,9 @@
 ; but NSIS expands $%NAME% when the installer is built, so the filter named the build machine's user and never
 ; matched. That taskkill form (/T with a USERNAME filter) also takes over a minute per call when run by the
 ; installer. The hooks now find the processes by their files in $INSTDIR (Windows Restart Manager, as Tauri's own
-; check does) and fall back to taskkill by image name in this logon session, read at run time. No $%NAME% here.
+; check does) and fall back to stopping this user's processes whose program is exactly $INSTDIR\pool-core.exe or
+; $INSTDIR\pool-runner.exe (by full path, never by name: a same-named program elsewhere, such as a developer's
+; checkout, is left alone). No $%NAME% here.
 
 ;
 ; What an uninstall removes (T-330). A real uninstall (Settings > Apps, or the app's own "Uninstall Vouch Compute")
@@ -32,8 +34,17 @@
 ; at run time, in the Windows display language (un.VouchGuiInit):
 ;   real uninstall:     "Keep downloaded AI models and settings for a reinstall"  (ticked = keep; unticked = delete)
 ;   reinstall's step:   "Also delete the app data and the device key"             (ticked = delete, as Tauri's)
-; NSIS_HOOK_PREUNINSTALL then sets $DeleteAppDataCheckboxState to what Tauri's own deletion should do. A silent or
-; passive uninstall shows no page and deletes everything.
+; NSIS_HOOK_PREUNINSTALL reads the box, and a silent or passive uninstall (no page) deletes everything.
+;
+; Deleting (T-330, vault B1 and R1). The hooks never delete a folder recursively and never schedule a delete for the
+; next restart:
+; * NSIS's `RMDir /r` follows junctions: a junction inside our folders (a models folder moved to another drive, say)
+;   would make it delete the files it points to. Every recursive delete is done by `pool-core uninstall-cleanup`
+;   (--delete-data: the data folders; --remove-backends: $INSTDIR\backends), which removes links as links. The hooks
+;   then set $DeleteAppDataCheckboxState to 0, so Tauri's own `RmDir /r` of the data folders never runs; the
+;   registry values Tauri deletes with it are deleted by NSIS_HOOK_POSTUNINSTALL instead.
+; * A boot-time delete (/REBOOTOK) runs as SYSTEM and resolves the path at boot; in a user-writable folder a planted
+;   junction would turn it into a delete anywhere. Whatever is left is named in a message for the user to delete.
 
 !include LogicLib.nsh
 
@@ -41,6 +52,8 @@
 Var VouchLang
 ; The text of the uninstall page's data checkbox (see above).
 Var VouchDataLabel
+; 1 when this uninstall deletes the data folders (pool-core does it; the hooks report what is left).
+Var VouchDeleteData
 !define MUI_CUSTOMFUNCTION_UNGUIINIT un.VouchGuiInit
 
 !define /ifndef VOUCH_STOP_TRIES 48 ; 250 ms apart, plus a stop attempt every 4th try: about 15 s in all
@@ -89,15 +102,12 @@ Var VouchDataLabel
 
 ; Stop the agent and the runner and wait until their files are free. $R5 <- files still in use (0 when done).
 ; Every 4th try (once a second): the Windows Restart Manager stops the processes that run from or load these files in
-; $INSTDIR, and from the second round on, taskkill also stops pool-core.exe and pool-runner.exe by name in this logon
-; session (the agent runs once per user), in case the Restart Manager is not available or refuses.
+; $INSTDIR. Once, in the second round, in case the Restart Manager is not available or refuses: PowerShell stops this
+; user's processes whose program is exactly $INSTDIR\pool-core.exe or $INSTDIR\pool-runner.exe (by full path; another
+; user's process shows no path and is never matched). $INSTDIR reaches it through the environment (VOUCH_INSTDIR), so
+; no quoting of the path is involved.
 !macro VOUCH_STOP_HELPERS
-  System::Call 'kernel32::GetCurrentProcessId() i .r1'
-  StrCpy $R7 ""
-  System::Call 'kernel32::ProcessIdToSessionId(i r1, *i .r2) i .r0'
-  ${If} $0 <> 0
-    StrCpy $R7 $2
-  ${EndIf}
+  System::Call 'kernel32::SetEnvironmentVariable(t "VOUCH_INSTDIR", t "$INSTDIR") i .r0'
   StrCpy $R8 0
   ${Do}
     !insertmacro VOUCH_COUNT_IN_USE
@@ -116,11 +126,8 @@ Var VouchDataLabel
         !insertmacro RestartManager_Shutdown $R4
         !insertmacro RestartManager_EndSession $R4
       ${EndIf}
-      ${If} $R8 > 0
-      ${AndIf} $R7 != ""
-        nsExec::Exec 'taskkill /F /IM pool-core.exe /FI "SESSION eq $R7"'
-        Pop $0
-        nsExec::Exec 'taskkill /F /IM pool-runner.exe /FI "SESSION eq $R7"'
+      ${If} $R8 = 4
+        nsExec::Exec `powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "$$d = $$env:VOUCH_INSTDIR; $$own = @((Join-Path $$d 'pool-core.exe'), (Join-Path $$d 'pool-runner.exe')); Get-Process -Name pool-core, pool-runner -ErrorAction SilentlyContinue | Where-Object { $$_.Path -and ($$own -contains $$_.Path) } | Stop-Process -Force -ErrorAction SilentlyContinue"`
         Pop $0
       ${EndIf}
     ${EndIf}
@@ -175,52 +182,42 @@ Var VouchDataLabel
   !insertmacro VOUCH_STOP_ALL
   ; Not in an update. `pool-core uninstall-cleanup` always removes the job sandbox's Windows profile; with a data choice
   ; it first removes this device from the account (signed self_revoke, at most 5 s, never fails the uninstall), then
-  ; deletes its keys (TPM and sealed files). It runs pool-core.exe once more, so wait again until it is gone before the
+  ; deletes its keys (TPM and sealed files), and with --delete-data the data folders. --remove-backends (a real
+  ; uninstall) deletes $INSTDIR\backends. It runs pool-core.exe once more, so wait again until it is gone before the
   ; files are deleted. Its lines go to the uninstaller's details.
+  StrCpy $VouchDeleteData 0
   ${If} $UpdateMode <> 1
     ${If} $EXEDIR == $INSTDIR
       ; the uninstall step of a reinstall: the box reads "Also delete the app data and the device key"
       ${If} $DeleteAppDataCheckboxState = 1
         nsExec::ExecToLog '"$INSTDIR\pool-core.exe" uninstall-cleanup --delete-data'
+        StrCpy $VouchDeleteData 1
       ${Else}
         nsExec::ExecToLog '"$INSTDIR\pool-core.exe" uninstall-cleanup'
       ${EndIf}
     ${ElseIf} $DeleteAppDataCheckboxState = 1
-      ; a real uninstall, "Keep downloaded AI models and settings" ticked: the data folders stay (Tauri keeps them)
-      nsExec::ExecToLog '"$INSTDIR\pool-core.exe" uninstall-cleanup --keep-data'
-      StrCpy $DeleteAppDataCheckboxState 0
+      ; a real uninstall, "Keep downloaded AI models and settings" ticked: the data folders stay
+      nsExec::ExecToLog '"$INSTDIR\pool-core.exe" uninstall-cleanup --keep-data --remove-backends'
     ${Else}
-      ; a real uninstall: everything goes (Tauri deletes the data folders after this hook)
-      nsExec::ExecToLog '"$INSTDIR\pool-core.exe" uninstall-cleanup --delete-data'
-      StrCpy $DeleteAppDataCheckboxState 1
+      ; a real uninstall: everything goes
+      nsExec::ExecToLog '"$INSTDIR\pool-core.exe" uninstall-cleanup --delete-data --remove-backends'
+      StrCpy $VouchDeleteData 1
     ${EndIf}
     Pop $0
     !insertmacro VOUCH_STOP_HELPERS
   ${EndIf}
+  ; Tauri's own deletion of the data folders (`RmDir /r`, after this hook) follows junctions: it never runs (see the
+  ; top of this file). pool-core has deleted them; NSIS_HOOK_POSTUNINSTALL reports what is left.
+  StrCpy $DeleteAppDataCheckboxState 0
   ; files still in use now are dealt with after Tauri's deletion (NSIS_HOOK_POSTUNINSTALL), never reported as removed
   !insertmacro VOUCH_RESTORE_REGISTERS
 !macroend
 
-; A folder Tauri's deletion could not remove: the window's WebView2 processes may still hold files in the data
-; folder for a moment after the app closed, so retry for about 5 s, then delete what is left at the next restart
-; (when Windows allows it). $R3 <- the folder appended (one per line); $R2 <- 1 when nothing could be scheduled.
-!macro VOUCH_REMOVE_LEFTOVER dir
-  StrCpy $R8 0
-  ${Do}
-    ${IfNot} ${FileExists} "${dir}\*.*"
-    ${OrIf} $R8 >= 20
-      ${ExitDo}
-    ${EndIf}
-    Sleep 250
-    RMDir /r "${dir}"
-    IntOp $R8 $R8 + 1
-  ${Loop}
+; A folder pool-core could not delete completely (it retried for 5 s; the window's WebView2 processes may still hold
+; files for a moment after the app closed): name it for the user. Never deleted here (see the top of this file).
+; $R3 <- the folder appended (one per line).
+!macro VOUCH_REPORT_LEFTOVER dir
   ${If} ${FileExists} "${dir}\*.*"
-    ClearErrors
-    RMDir /r /REBOOTOK "${dir}"
-    ${If} ${Errors}
-      StrCpy $R2 1
-    ${EndIf}
     ${If} $R3 == ""
       StrCpy $R3 "${dir}"
     ${Else}
@@ -229,17 +226,25 @@ Var VouchDataLabel
   ${EndIf}
 !macroend
 
-; After Tauri's own deletion. Anything of the app's still in $INSTDIR was in use: delete it at the next restart when
-; Windows allows that (it needs administrator rights, which a per-user uninstall usually does not have), and tell the
-; user either way, with the folder to delete. The exit code is then 2, not 0. The same goes for the data folders
-; when they were to be deleted.
+; After Tauri's own deletion of the program files. Anything of the app's still in $INSTDIR, or in the data folders
+; when they were to be deleted, was in use: tell the user, with the folder to delete. The exit code is then 2, not 0.
+; Only single files and empty folders are deleted here; nothing is scheduled for the next restart.
 ; In an update, or when the uninstaller runs from $INSTDIR itself (the installer's "uninstall first" step, which
-; removes uninstall.exe and the folder afterwards), nothing is scheduled for the restart (it would delete the new
-; version's files) and no message is shown: the exit code 2 makes the installer stop with its own error instead.
+; removes uninstall.exe and the folder afterwards), no message is shown: the exit code 2 makes the installer stop with
+; its own error instead.
+; With the data deleted, the registry values that Tauri deletes together with the data folders go too (the install
+; location and the installer language; the hooks keep Tauri's own data deletion from running).
 !macro NSIS_HOOK_POSTUNINSTALL
   !insertmacro VOUCH_SAVE_REGISTERS
-  Push $R2
   Push $R3
+  ${If} $VouchDeleteData = 1
+  ${AndIf} $UpdateMode <> 1
+    DeleteRegKey SHCTX "${MANUPRODUCTKEY}"
+    DeleteRegKey /ifempty SHCTX "${MANUKEY}"
+    DeleteRegValue HKCU "${MANUPRODUCTKEY}" "Installer Language"
+    DeleteRegKey /ifempty HKCU "${MANUPRODUCTKEY}"
+    DeleteRegKey /ifempty HKCU "${MANUKEY}"
+  ${EndIf}
   ${If} $UpdateMode = 1
   ${OrIf} $EXEDIR == $INSTDIR
     ${If} ${FileExists} "$INSTDIR\${MAINBINARYNAME}.exe"
@@ -249,45 +254,35 @@ Var VouchDataLabel
     ${EndIf}
   ${Else}
     !insertmacro VOUCH_SET_LANG
-    StrCpy $R2 0
     StrCpy $R3 ""
     ; the login item: Tauri deletes the Run value; Windows keeps its on/off state (Task Manager > Startup apps) apart
     DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${PRODUCTNAME}"
     DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "${PRODUCTNAME}"
     ${If} ${FileExists} "$INSTDIR\*.*"
-      ClearErrors
-      Delete /REBOOTOK "$INSTDIR\${MAINBINARYNAME}.exe"
-      Delete /REBOOTOK "$INSTDIR\pool-core.exe"
-      Delete /REBOOTOK "$INSTDIR\pool-runner.exe"
-      ${If} ${FileExists} "$INSTDIR\backends\*.*"
-        RMDir /r /REBOOTOK "$INSTDIR\backends"
-      ${EndIf}
-      RMDir /REBOOTOK "$INSTDIR"
-      ${If} ${Errors}
-        StrCpy $R2 1
-      ${EndIf}
+      Delete "$INSTDIR\${MAINBINARYNAME}.exe"
+      Delete "$INSTDIR\pool-core.exe"
+      Delete "$INSTDIR\pool-runner.exe"
+      ; empty folders only (RMDir without /r removes a junction as a link, never what it points to)
+      RMDir "$INSTDIR\backends\ort-directml"
+      RMDir "$INSTDIR\backends"
+      RMDir "$INSTDIR"
       ${If} ${FileExists} "$INSTDIR\*.*"
         StrCpy $R3 "$INSTDIR"
       ${EndIf}
     ${EndIf}
-    ${If} $DeleteAppDataCheckboxState = 1
+    ${If} $VouchDeleteData = 1
       SetShellVarContext current
-      !insertmacro VOUCH_REMOVE_LEFTOVER "$LOCALAPPDATA\${BUNDLEID}"
-      !insertmacro VOUCH_REMOVE_LEFTOVER "$APPDATA\${BUNDLEID}"
+      !insertmacro VOUCH_REPORT_LEFTOVER "$LOCALAPPDATA\${BUNDLEID}"
+      !insertmacro VOUCH_REPORT_LEFTOVER "$APPDATA\${BUNDLEID}"
     ${EndIf}
     ${If} $R3 != ""
-      ${If} $R2 = 1
-        !insertmacro VOUCH_TEXT_leftoverDeleteByHand $R6
-      ${Else}
-        !insertmacro VOUCH_TEXT_leftoverAfterRestart $R6
-      ${EndIf}
+      !insertmacro VOUCH_TEXT_leftoverDeleteByHand $R6
       DetailPrint "$R6"
       !insertmacro VOUCH_MESSAGE 0x30 1 ; MB_OK | MB_ICONEXCLAMATION
       SetErrorLevel 2
     ${EndIf}
   ${EndIf}
   Pop $R3
-  Pop $R2
   !insertmacro VOUCH_RESTORE_REGISTERS
 !macroend
 
@@ -317,33 +312,6 @@ Var VouchDataLabel
     StrCpy ${out} "Vouch Compute aracısı hâlâ çalışıyor ve durdurulamadı, bu yüzden kurulum devam edemiyor. Tekrar deneyin ya da bilgisayarı yeniden başlatıp yükleyiciyi yeniden çalıştırın."
   ${ElseIf} $VouchLang = 4 ; zh-CN
     StrCpy ${out} "Vouch Compute 代理程序仍在运行且无法停止，因此安装无法继续。请重试，或重新启动计算机后再次运行安装程序。"
-  ${EndIf}
-!macroend
-; "installer.leftoverAfterRestart"
-!macro VOUCH_TEXT_leftoverAfterRestart out
-  StrCpy ${out} "Vouch Compute was removed, but some of its files were still in use. They will be deleted when you restart the computer:$\r$\n$\r$\n$R3"
-  ${If} $VouchLang = 1 ; ar
-    StrCpy ${out} "تمت إزالة Vouch Compute، لكن بعض ملفاته كانت لا تزال قيد الاستخدام. سيتم حذفها عند إعادة تشغيل الكمبيوتر:$\r$\n$\r$\n‪$R3‬"
-  ${ElseIf} $VouchLang = 7 ; de
-    StrCpy ${out} "Vouch Compute wurde deinstalliert, aber einige seiner Dateien waren noch in Gebrauch. Sie werden beim nächsten Neustart des Computers gelöscht:$\r$\n$\r$\n$R3"
-  ${ElseIf} $VouchLang = 10 ; es
-    StrCpy ${out} "Se desinstaló Vouch Compute, pero algunos de sus archivos todavía estaban en uso. Se eliminarán cuando reinicies el equipo:$\r$\n$\r$\n$R3"
-  ${ElseIf} $VouchLang = 12 ; fr
-    StrCpy ${out} "Vouch Compute a été désinstallé, mais certains de ses fichiers étaient encore utilisés. Ils seront supprimés au redémarrage de l’ordinateur :$\r$\n$\r$\n$R3"
-  ${ElseIf} $VouchLang = 57 ; hi
-    StrCpy ${out} "Vouch Compute हटा दिया गया, लेकिन उसकी कुछ फ़ाइलें अभी भी उपयोग में थीं। कंप्यूटर रीस्टार्ट करने पर ये फ़ाइलें हटा दी जाएँगी:$\r$\n$\r$\n$R3"
-  ${ElseIf} $VouchLang = 33 ; id
-    StrCpy ${out} "Instalan Vouch Compute telah dihapus, tetapi beberapa filenya masih digunakan. File tersebut akan dihapus saat Anda memulai ulang komputer:$\r$\n$\r$\n$R3"
-  ${ElseIf} $VouchLang = 17 ; ja
-    StrCpy ${out} "Vouch Compute はアンインストールされましたが、一部のファイルがまだ使用中でした。これらのファイルはコンピューターの再起動時に削除されます：$\r$\n$\r$\n$R3"
-  ${ElseIf} $VouchLang = 18 ; ko
-    StrCpy ${out} "Vouch Compute가 제거되었지만 일부 파일이 아직 사용 중이었습니다. 이 파일은 컴퓨터를 다시 시작할 때 삭제됩니다:$\r$\n$\r$\n$R3"
-  ${ElseIf} $VouchLang = 22 ; pt-BR
-    StrCpy ${out} "O Vouch Compute foi desinstalado, mas alguns dos seus arquivos ainda estavam em uso. Eles serão excluídos quando você reiniciar o computador:$\r$\n$\r$\n$R3"
-  ${ElseIf} $VouchLang = 31 ; tr
-    StrCpy ${out} "Vouch Compute kaldırıldı, ancak bazı dosyaları hâlâ kullanımdaydı. Bu dosyalar bilgisayarı yeniden başlattığınızda silinecek:$\r$\n$\r$\n$R3"
-  ${ElseIf} $VouchLang = 4 ; zh-CN
-    StrCpy ${out} "Vouch Compute 已卸载，但其部分文件仍在使用中。这些文件将在您重新启动计算机时删除：$\r$\n$\r$\n$R3"
   ${EndIf}
 !macroend
 ; "installer.leftoverDeleteByHand"

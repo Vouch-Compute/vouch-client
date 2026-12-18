@@ -1,8 +1,10 @@
 //! Uninstall (T-257, T-330): what the app leaves on a computer, and how it is removed.
 //!
 //! * Windows: the NSIS uninstaller (`pool-app/src-tauri/windows/hooks.nsh`) stops the app, the agent and the runner,
-//!   then runs `pool-core uninstall-cleanup` ([`cleanup`]). The uninstaller itself deletes the install folder, the
-//!   login item (HKCU `Run` value) and, unless the user keeps them, the data folders.
+//!   then runs `pool-core uninstall-cleanup` ([`cleanup`]), which also deletes the data folders (unless the user keeps
+//!   them) and `backends\` in the install folder. The uninstaller itself deletes the program files one by one and the
+//!   login item (HKCU `Run` value). NSIS never deletes a folder recursively: its `RMDir /r` follows junctions, so a
+//!   junction inside our folders would make it delete the target's files ([`remove_path`] removes links as links).
 //! * macOS and Linux: there is no uninstaller (a `.app` goes to the Trash, an AppImage is one file, a `.deb` is
 //!   removed by the package manager, whose scripts stop the processes). The app's "Uninstall Vouch Compute" action
 //!   starts `pool-core uninstall-app` ([`run_app_uninstall`]), detached, and quits; the helper stops the agent and the
@@ -149,13 +151,141 @@ pub fn login_item_paths(os: &str, d: &Dirs, product_name: &str) -> Vec<PathBuf> 
 }
 
 /// Delete a file or a folder with everything in it. A missing path is not an error.
+///
+/// Links are removed as links and never entered: a symlink, and on Windows a junction or any other reparse point,
+/// whether it is `p` itself or anywhere inside it. `std::fs::remove_dir_all` already works that way (it opens every
+/// entry without following reparse points); when it stops early (a file in use), [`sweep`] removes what it can of
+/// the rest the same way, so no link is left inside a folder we failed to delete.
 pub fn remove_path(p: &Path) -> std::io::Result<()> {
-    match std::fs::symlink_metadata(p) {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(e),
-        Ok(m) if m.is_dir() => std::fs::remove_dir_all(p),
-        Ok(_) => std::fs::remove_file(p),
+    let m = match std::fs::symlink_metadata(p) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e),
+        Ok(m) => m,
+    };
+    if is_link(&m) {
+        return unlink(p, &m);
     }
+    if !m.is_dir() {
+        return std::fs::remove_file(p);
+    }
+    match std::fs::remove_dir_all(p) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => {
+            sweep(p);
+            match std::fs::symlink_metadata(p) {
+                Err(gone) if gone.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                _ => Err(e),
+            }
+        }
+    }
+}
+
+/// [`remove_path`], retried for up to `limit` while it fails: on Windows the window's WebView2 processes can hold
+/// files in the data folder for a moment after the app has closed.
+pub fn remove_path_retrying(p: &Path, limit: Duration) -> std::io::Result<()> {
+    let t0 = std::time::Instant::now();
+    loop {
+        match remove_path(p) {
+            Ok(()) => return Ok(()),
+            Err(e) if t0.elapsed() >= limit => return Err(e),
+            Err(_) => std::thread::sleep(Duration::from_millis(250)),
+        }
+    }
+}
+
+/// A link that must be removed as such and never entered: a symlink, or on Windows any reparse point (junctions,
+/// directory symlinks, mount points; `is_symlink` covers only the name-surrogate kinds).
+fn is_link(m: &std::fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+        if m.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+            return true;
+        }
+    }
+    m.file_type().is_symlink()
+}
+
+/// Remove the link `p` itself. A directory link on Windows (a junction or a directory symlink) is removed with
+/// `RemoveDirectory`, which deletes the reparse point and leaves the target alone; a non-empty folder that is a
+/// reparse point of another kind cannot be removed this way and is left (and reported).
+fn unlink(p: &Path, m: &std::fs::Metadata) -> std::io::Result<()> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_DIRECTORY: u32 = 0x10;
+        if m.file_attributes() & FILE_ATTRIBUTE_DIRECTORY != 0 {
+            return std::fs::remove_dir(p);
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = m;
+    std::fs::remove_file(p)
+}
+
+/// Best effort, for what `remove_dir_all` left: every link in `dir` is removed as a link (never entered), every
+/// other file and empty folder is deleted, and errors are skipped.
+fn sweep(dir: &Path) {
+    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    for e in rd.flatten() {
+        let p = e.path();
+        let Ok(m) = std::fs::symlink_metadata(&p) else { continue };
+        if is_link(&m) {
+            let _ = unlink(&p, &m);
+        } else if m.is_dir() {
+            sweep(&p);
+            let _ = std::fs::remove_dir(&p);
+        } else {
+            let _ = std::fs::remove_file(&p);
+        }
+    }
+    let _ = std::fs::remove_dir(dir);
+}
+
+/// How long a data folder gets to become free (see [`remove_path_retrying`]).
+pub const REMOVE_LIMIT: Duration = Duration::from_secs(5);
+
+/// The bundle id whose folders the uninstall deletes: [`pool_proto::BUNDLE_ID`]. Dev builds only: the Windows
+/// installer test sets `POOL_UNINSTALL_BUNDLE_ID` to its own throwaway id, so it never touches a developer's data, and
+/// the job sandbox's Windows profile is then left alone too (see [`cleanup`]).
+pub fn bundle_id() -> String {
+    test_bundle_id().unwrap_or_else(|| pool_proto::BUNDLE_ID.to_string())
+}
+
+fn test_bundle_id() -> Option<String> {
+    if !cfg!(feature = "dev-trust") {
+        return None;
+    }
+    std::env::var("POOL_UNINSTALL_BUNDLE_ID").ok().filter(|v| !v.is_empty() && v != "." && v != ".." && !v.contains(['/', '\\', ':']))
+}
+
+/// The data folder chosen with `POOL_DATA_DIR` (dev builds only, [`config::data_dir_override`]) is deleted only when
+/// it looks like ours: it holds `state.json` or `config.json`, and it is neither the home folder nor a folder above
+/// it (nor a filesystem root). Anything else is left alone, whatever the environment says.
+pub fn data_dir_is_deletable(dir: &Path, home: &Path) -> bool {
+    if !dir.is_absolute() || !(dir.join("state.json").is_file() || dir.join("config.json").is_file()) {
+        return false;
+    }
+    let (Ok(dir), Ok(home)) = (std::fs::canonicalize(dir), std::fs::canonicalize(home)) else { return false };
+    dir.parent().is_some() && !home.starts_with(&dir)
+}
+
+/// The data folders of the current user ([`user_data_paths`]), and the dev data folder when it may be deleted.
+fn data_paths_to_delete(os: &str, d: &Dirs) -> (Vec<PathBuf>, Vec<String>) {
+    let mut paths = user_data_paths(os, d, &bundle_id());
+    let mut log = Vec::new();
+    if let Some(dir) = config::data_dir_override() {
+        if data_dir_is_deletable(&dir, &d.home) {
+            if !paths.contains(&dir) {
+                paths.push(dir);
+            }
+        } else {
+            log.push(format!("not deleting {}: not a Vouch Compute data folder, or the home folder", dir.display()));
+        }
+    }
+    (paths, log)
 }
 
 /// What the Windows uninstaller asks `uninstall-cleanup` for.
@@ -163,7 +293,7 @@ pub fn remove_path(p: &Path) -> std::io::Result<()> {
 pub enum DataChoice {
     /// The uninstall step of a reinstall: leave the data and the device as they are.
     Leave,
-    /// A real uninstall (the default): remove the device and its keys; the uninstaller deletes the data folders.
+    /// A real uninstall (the default): remove the device and its keys, then delete the data folders.
     Delete,
     /// A real uninstall that keeps the downloaded models and the settings: remove the device, its keys and the logs.
     KeepModels,
@@ -181,10 +311,13 @@ impl DataChoice {
     }
 }
 
-/// `pool-core uninstall-cleanup [--delete-data | --keep-data]`, run by the Windows uninstaller once the agent is
-/// stopped. Always removes the job sandbox's OS profile (and, when the models stay, the sandbox's read access to
-/// them). Returns lines for the uninstaller's log.
-pub async fn cleanup(choice: DataChoice) -> Vec<String> {
+/// `pool-core uninstall-cleanup [--delete-data | --keep-data] [--remove-backends]`, run by the Windows uninstaller
+/// once the agent is stopped. With a data choice it removes this device and its keys, then deletes the data folders
+/// (`--delete-data`) or only the identity and the logs (`--keep-data`). `--remove-backends` (a real uninstall)
+/// deletes `backends\` next to this program, the runtime libraries in the install folder. Every recursive delete of
+/// the uninstall happens here, with [`remove_path`]. Always removes the job sandbox's OS profile (and, when the models
+/// stay, the sandbox's read access to them). Returns lines for the uninstaller's log.
+pub async fn cleanup(choice: DataChoice, remove_backends: bool) -> Vec<String> {
     let mut log = Vec::new();
     let data_dir = config::default_data_dir();
     if choice != DataChoice::Leave {
@@ -192,6 +325,30 @@ pub async fn cleanup(choice: DataChoice) -> Vec<String> {
         let (revoke, keys) = forget_device(&data_dir, &cfg).await;
         log.push(revoke.message());
         log.push(format!("removed {keys} device key(s)"));
+    }
+    if choice == DataChoice::Delete {
+        match Dirs::current() {
+            Some(d) => {
+                let (paths, notes) = data_paths_to_delete(crate::platform::os_name(), &d);
+                log.extend(notes);
+                for p in paths {
+                    match remove_path_retrying(&p, REMOVE_LIMIT) {
+                        Ok(()) => log.push(format!("deleted {}", p.display())),
+                        Err(e) => log.push(format!("could not delete everything in {}: {e}", p.display())),
+                    }
+                }
+            }
+            None => log.push("could not find the user's folders; the data folders were not deleted".into()),
+        }
+    }
+    if remove_backends {
+        match std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.join("backends"))) {
+            Some(b) => match remove_path_retrying(&b, REMOVE_LIMIT) {
+                Ok(()) => log.push(format!("deleted {}", b.display())),
+                Err(e) => log.push(format!("could not delete everything in {}: {e}", b.display())),
+            },
+            None => log.push("could not find the install folder; backends were not deleted".into()),
+        }
     }
     if choice == DataChoice::KeepModels {
         let models: Vec<PathBuf> =
@@ -202,7 +359,9 @@ pub async fn cleanup(choice: DataChoice) -> Vec<String> {
             Err(e) => log.push(format!("could not clean the data folder: {e}")),
         }
     }
-    pool_sandbox::remove_os_profiles();
+    if test_bundle_id().is_none() {
+        pool_sandbox::remove_os_profiles();
+    }
     log
 }
 
@@ -211,6 +370,9 @@ pub async fn cleanup(choice: DataChoice) -> Vec<String> {
 pub struct AppUninstall {
     /// The app's process: the helper waits for it to end before it deletes the window's storage.
     pub app_pid: Option<u32>,
+    /// The folder of the agent and runner programs to stop (matched by full path). Default: this program's folder;
+    /// an AppImage's helper runs from a copy and gets the AppImage's own folder.
+    pub agent_dir: Option<PathBuf>,
     /// The app to remove at the end: the `.app` bundle (moved to the Trash) or the AppImage file (deleted).
     pub remove_app: Option<PathBuf>,
     /// This helper runs from a temporary copy (AppImage): delete it at the end.
@@ -224,6 +386,7 @@ impl AppUninstall {
         while let Some(x) = it.next() {
             match x.as_str() {
                 "--app-pid" => a.app_pid = it.next().and_then(|v| v.parse().ok()),
+                "--agent-dir" => a.agent_dir = it.next().map(PathBuf::from).filter(|p| p.is_absolute()),
                 "--remove-app" => a.remove_app = it.next().map(PathBuf::from),
                 "--self-delete" => a.self_delete = true,
                 _ => {}
@@ -233,16 +396,29 @@ impl AppUninstall {
     }
 }
 
-/// Is `p` something the helper may remove as "the app": a `.app` bundle on macOS, an `.AppImage` file on Linux. The
-/// path comes from the app itself; this keeps a wrong value from deleting anything else.
-pub fn removable_app(os: &str, p: &Path) -> bool {
+/// Is `p` something the helper may remove as "the app": on macOS a `.app` bundle whose `CFBundleIdentifier` is
+/// `bundle_id` (this app, never another one), on Linux an `.AppImage` file. The path comes from the app itself; this
+/// keeps a wrong value from deleting anything else. A symlink is never "the app".
+pub fn removable_app(os: &str, p: &Path, bundle_id: &str) -> bool {
     let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
+    let not_link = std::fs::symlink_metadata(p).is_ok_and(|m| !m.file_type().is_symlink());
     p.is_absolute()
+        && not_link
         && match os {
-            "macos" => name.ends_with(".app") && p.join("Contents").join("Info.plist").is_file(),
+            "macos" => {
+                name.ends_with(".app")
+                    && std::fs::read_to_string(p.join("Contents").join("Info.plist")).is_ok_and(|s| plist_bundle_id(&s).as_deref() == Some(bundle_id))
+            }
             "linux" => name.to_ascii_lowercase().ends_with(".appimage") && p.is_file(),
             _ => false,
         }
+}
+
+/// `CFBundleIdentifier` of an XML `Info.plist` (as Tauri writes it). Anything else (a binary plist) gives `None`.
+pub fn plist_bundle_id(xml: &str) -> Option<String> {
+    const KEY: &str = "<key>CFBundleIdentifier</key>";
+    let rest = xml[xml.find(KEY)? + KEY.len()..].trim_start().strip_prefix("<string>")?;
+    Some(rest[..rest.find("</string>")?].trim().to_string())
 }
 
 /// `pool-core uninstall-app`: the in-app uninstall on macOS and Linux (see the module docs). Returns the log lines.
@@ -253,7 +429,8 @@ pub async fn run_app_uninstall(a: &AppUninstall) -> Vec<String> {
         log.push("on Windows the uninstaller does this".into());
         return log;
     }
-    let stopped = stop_agents();
+    let agent_dir = a.agent_dir.clone().or_else(|| std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)));
+    let stopped = agent_dir.as_deref().map(stop_agents).unwrap_or(0);
     log.push(format!("stopped {stopped} agent/runner process(es)"));
     if let Some(pid) = a.app_pid {
         if !wait_for_exit(pid, Duration::from_secs(30)) {
@@ -266,21 +443,20 @@ pub async fn run_app_uninstall(a: &AppUninstall) -> Vec<String> {
     log.push(revoke.message());
     log.push(format!("removed {keys} device key(s)"));
     pool_sandbox::remove_os_profiles();
+    let mut login_items = Vec::new();
     if let Some(d) = Dirs::current() {
-        let mut paths = login_item_paths(os, &d, config::PRODUCT_NAME);
-        paths.extend(user_data_paths(os, &d, pool_proto::BUNDLE_ID));
-        if std::env::var_os("POOL_DATA_DIR").is_some() {
-            paths.push(data_dir.clone());
-        }
-        for p in paths {
-            match remove_path(&p) {
+        login_items = login_item_paths(os, &d, config::PRODUCT_NAME);
+        let (data, notes) = data_paths_to_delete(os, &d);
+        log.extend(notes);
+        for p in login_items.iter().chain(&data) {
+            match remove_path(p) {
                 Ok(()) => {}
                 Err(e) => log.push(format!("could not remove {}: {e}", p.display())),
             }
         }
     }
     if let Some(app) = &a.remove_app {
-        if removable_app(os, app) {
+        if removable_app(os, app, &bundle_id()) {
             match remove_app(app) {
                 Ok(how) => log.push(format!("{how} {}", app.display())),
                 Err(e) => log.push(format!("could not remove {}: {e}", app.display())),
@@ -291,30 +467,77 @@ pub async fn run_app_uninstall(a: &AppUninstall) -> Vec<String> {
     }
     if a.self_delete {
         if let Ok(me) = std::env::current_exe() {
-            let _ = std::fs::remove_file(me);
+            let _ = std::fs::remove_file(&me);
+            // the app copies the helper into a private folder of its own (mkdtemp): remove that folder too
+            if let Some(dir) = me.parent().filter(|d| d.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with(HELPER_DIR_PREFIX))) {
+                let _ = std::fs::remove_dir(dir);
+            }
         }
     }
     log.push("done".into());
+    // last: unloading the login item's launchd job ends that job's processes (the app, if launchd started it, has quit)
+    for p in &login_items {
+        unload_login_item(os, p);
+    }
     log
 }
 
-/// Stop every agent (`pool-core`) and job runner (`pool-runner`) of this user, except this process: SIGTERM, then
-/// SIGKILL after 5 s. Returns how many were found.
+/// The name prefix of the private temporary folder the app copies the helper into (AppImage; `pool-app`'s
+/// `uninstall.rs`).
+pub const HELPER_DIR_PREFIX: &str = "vouch-compute-uninstall-";
+
+/// macOS: once the LaunchAgent's plist is gone, `launchctl bootout gui/<uid>/<label>`, so the job does not stay loaded
+/// until the user logs out. The autostart plugin's label is the plist's file name without `.plist`. Elsewhere nothing.
+fn unload_login_item(os: &str, plist: &Path) {
+    #[cfg(unix)]
+    if os == "macos" {
+        if let Some(label) = plist.file_stem().and_then(|s| s.to_str()) {
+            // SAFETY: getuid has no preconditions.
+            let uid = unsafe { libc::getuid() };
+            let _ = std::process::Command::new("/bin/launchctl")
+                .arg("bootout")
+                .arg(format!("gui/{uid}/{label}"))
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status();
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = (os, plist);
+}
+
+/// The programs [`stop_agents`] stops: the agent and the job runner in `dir`.
+pub fn agent_programs(dir: &Path) -> [PathBuf; 2] {
+    [dir.join("pool-core"), dir.join("pool-runner")]
+}
+
+/// Is `exe` (a process's program, as the OS reports it) one of `programs`? Linux reports a program whose file was
+/// deleted or replaced as `<path> (deleted)`.
+pub fn is_program(exe: &Path, programs: &[PathBuf]) -> bool {
+    programs.iter().any(|p| {
+        let mut deleted = p.as_os_str().to_os_string();
+        deleted.push(" (deleted)");
+        exe == p || exe.as_os_str() == deleted
+    })
+}
+
+/// Stop every process of this user that runs our agent (`pool-core`) or job runner (`pool-runner`) from `dir`,
+/// matched by the full path of its program (`/proc/<pid>/exe` on Linux, `proc_pidpath` on macOS), never by name, and
+/// except this process: SIGTERM, then SIGKILL after 5 s. Returns how many were found.
 #[cfg(unix)]
-pub fn stop_agents() -> usize {
+pub fn stop_agents(dir: &Path) -> usize {
     let me = std::process::id();
-    // SAFETY: getuid has no preconditions.
-    let uid = unsafe { libc::getuid() };
-    let pids: Vec<u32> = ["pool-core", "pool-runner"]
-        .iter()
-        .flat_map(|name| {
-            std::process::Command::new("pgrep")
-                .args(["-U", &uid.to_string(), "-x", name])
-                .output()
-                .map(|o| parse_pids(&String::from_utf8_lossy(&o.stdout)))
-                .unwrap_or_default()
-        })
-        .filter(|p| *p != me)
+    let mut programs = agent_programs(dir).to_vec();
+    if let Ok(real) = std::fs::canonicalize(dir) {
+        programs.extend(agent_programs(&real));
+    }
+    let pids: Vec<u32> = all_pids()
+        .into_iter()
+        .filter(|p| *p != me && *p > 1)
+        // SAFETY: signal 0 only checks that this process may signal `p`, i.e. that it is one of this user's.
+        .filter(|p| unsafe { libc::kill(*p as i32, 0) } == 0)
+        .filter(|p| program_of(*p).is_some_and(|e| is_program(&e, &programs)))
         .collect();
     for p in &pids {
         // SAFETY: plain kill(2) on a pid of this user's process list.
@@ -330,13 +553,54 @@ pub fn stop_agents() -> usize {
 }
 
 #[cfg(not(unix))]
-pub fn stop_agents() -> usize {
+pub fn stop_agents(_dir: &Path) -> usize {
     0
 }
 
-/// `pgrep` output: one pid per line.
-pub fn parse_pids(s: &str) -> Vec<u32> {
-    s.lines().filter_map(|l| l.trim().parse().ok()).collect()
+#[cfg(target_os = "linux")]
+fn all_pids() -> Vec<u32> {
+    std::fs::read_dir("/proc").map(|rd| rd.flatten().filter_map(|e| e.file_name().to_str().and_then(|n| n.parse().ok())).collect()).unwrap_or_default()
+}
+
+#[cfg(target_os = "linux")]
+fn program_of(pid: u32) -> Option<PathBuf> {
+    std::fs::read_link(format!("/proc/{pid}/exe")).ok()
+}
+
+#[cfg(target_os = "macos")]
+fn all_pids() -> Vec<u32> {
+    // SAFETY: with a null buffer proc_listallpids returns the number of processes; then it fills at most `buffersize`
+    // bytes of `buf` (sized with room for processes started in between) and returns how many pids it wrote.
+    unsafe {
+        let n = libc::proc_listallpids(std::ptr::null_mut(), 0);
+        if n <= 0 {
+            return Vec::new();
+        }
+        let mut buf = vec![0 as libc::c_int; n as usize + 256];
+        let size = (buf.len() * std::mem::size_of::<libc::c_int>()) as libc::c_int;
+        let got = libc::proc_listallpids(buf.as_mut_ptr().cast(), size);
+        buf.truncate(got.clamp(0, buf.len() as libc::c_int) as usize);
+        buf.into_iter().filter(|p| *p > 0).map(|p| p as u32).collect()
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn program_of(pid: u32) -> Option<PathBuf> {
+    use std::os::unix::ffi::OsStrExt;
+    let mut buf = vec![0u8; 4096]; // PROC_PIDPATHINFO_MAXSIZE
+    // SAFETY: proc_pidpath writes at most `buffersize` bytes into `buf` and returns the path's length (0 on failure).
+    let n = unsafe { libc::proc_pidpath(pid as libc::c_int, buf.as_mut_ptr().cast(), buf.len() as u32) };
+    (n > 0).then(|| PathBuf::from(std::ffi::OsStr::from_bytes(&buf[..n as usize])))
+}
+
+#[cfg(all(unix, not(any(target_os = "linux", target_os = "macos"))))]
+fn all_pids() -> Vec<u32> {
+    Vec::new()
+}
+
+#[cfg(all(unix, not(any(target_os = "linux", target_os = "macos"))))]
+fn program_of(_pid: u32) -> Option<PathBuf> {
+    None
 }
 
 /// Wait until process `pid` has ended (at most `limit`). `true` when it is gone.
@@ -423,11 +687,52 @@ fn trash(p: &Path) -> bool {
 }
 
 /// Write the helper's log where the user and support can find it after the data folder is gone:
-/// `<temp>/vouch-compute-uninstall.log`. It holds no keys, tokens or job data.
-pub fn write_log(lines: &[String]) -> PathBuf {
-    let p = std::env::temp_dir().join("vouch-compute-uninstall.log");
-    let _ = std::fs::write(&p, lines.join("\n") + "\n");
-    p
+/// `<temp>/vouch-compute-uninstall.log` (macOS: the per-user temp folder; Linux: usually the shared `/tmp`). It holds
+/// no keys, tokens or job data. See [`write_log_in`].
+pub fn write_log(lines: &[String]) -> Option<PathBuf> {
+    write_log_in(&std::env::temp_dir(), lines)
+}
+
+/// The log is always a new file, readable by this user only (0600), and never written through a link: it is opened
+/// with `O_CREAT | O_EXCL` and `O_NOFOLLOW`, so a file or symlink someone else planted under the name is never
+/// opened, truncated or followed. When the name is taken (an earlier log, or a planted file), the log goes to a unique
+/// name, `vouch-compute-uninstall-<uid>-<random>.log`. `None` when no file could be created.
+pub fn write_log_in(dir: &Path, lines: &[String]) -> Option<PathBuf> {
+    use std::io::Write;
+    let text = lines.join("\n") + "\n";
+    let names = std::iter::once("vouch-compute-uninstall.log".to_string()).chain((0..8).map(|_| unique_log_name()));
+    for name in names {
+        let p = dir.join(name);
+        match new_private_file(&p) {
+            Ok(mut f) => return f.write_all(text.as_bytes()).ok().map(|()| p),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            #[cfg(unix)]
+            Err(e) if e.raw_os_error() == Some(libc::ELOOP) => continue,
+            Err(_) => return None,
+        }
+    }
+    None
+}
+
+fn new_private_file(p: &Path) -> std::io::Result<std::fs::File> {
+    let mut o = std::fs::OpenOptions::new();
+    o.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        o.mode(0o600).custom_flags(libc::O_NOFOLLOW);
+    }
+    o.open(p)
+}
+
+fn unique_log_name() -> String {
+    use rand_core::RngCore;
+    #[cfg(unix)]
+    // SAFETY: getuid has no preconditions.
+    let uid = unsafe { libc::getuid() };
+    #[cfg(not(unix))]
+    let uid = 0;
+    format!("vouch-compute-uninstall-{uid}-{:016x}.log", rand_core::OsRng.next_u64())
 }
 
 #[cfg(test)]
@@ -559,28 +864,176 @@ mod tests {
         assert_eq!(DataChoice::from_args(&a(&["--keep-data"])), DataChoice::KeepModels);
         assert_eq!(
             AppUninstall::from_args(&a(&["--app-pid", "42", "--remove-app", "/Applications/Vouch Compute.app", "--self-delete"])),
-            AppUninstall { app_pid: Some(42), remove_app: Some("/Applications/Vouch Compute.app".into()), self_delete: true }
+            AppUninstall { app_pid: Some(42), agent_dir: None, remove_app: Some("/Applications/Vouch Compute.app".into()), self_delete: true }
         );
         assert_eq!(AppUninstall::from_args(&a(&["--app-pid", "x"])), AppUninstall::default());
-        assert_eq!(parse_pids("12\n 34 \nx\n"), vec![12, 34]);
+        let abs = std::env::temp_dir();
+        let given = AppUninstall::from_args(&a(&["--agent-dir", &abs.display().to_string()]));
+        assert_eq!(given.agent_dir, Some(abs));
+        assert_eq!(AppUninstall::from_args(&a(&["--agent-dir", "relative/dir"])).agent_dir, None, "only an absolute folder");
+    }
+
+    const ID: &str = "com.vouchcompute.app";
+
+    fn plist(id: &str) -> String {
+        format!("<?xml version=\"1.0\"?>\n<plist version=\"1.0\">\n<dict>\n  <key>CFBundleName</key>\n  <string>Vouch Compute</string>\n  <key>CFBundleIdentifier</key>\n  <string>{id}</string>\n</dict>\n</plist>\n")
     }
 
     #[test]
-    fn only_an_app_bundle_or_an_appimage_is_removed_as_the_app() {
+    fn only_our_app_bundle_or_an_appimage_is_removed_as_the_app() {
         let d = tempfile::tempdir().unwrap();
         let bundle = d.path().join("Vouch Compute.app");
         std::fs::create_dir_all(bundle.join("Contents")).unwrap();
-        std::fs::write(bundle.join("Contents").join("Info.plist"), "<plist/>").unwrap();
+        std::fs::write(bundle.join("Contents").join("Info.plist"), plist(ID)).unwrap();
+        let other = d.path().join("Other.app");
+        std::fs::create_dir_all(other.join("Contents")).unwrap();
+        std::fs::write(other.join("Contents").join("Info.plist"), plist("com.example.other")).unwrap();
         let image = d.path().join("Vouch Compute_0.3.0_amd64.AppImage");
         std::fs::write(&image, "elf").unwrap();
-        assert!(removable_app("macos", &bundle));
-        assert!(removable_app("linux", &image));
-        assert!(!removable_app("macos", d.path()), "a plain folder");
-        assert!(!removable_app("linux", d.path()));
-        assert!(!removable_app("linux", &bundle));
-        assert!(!removable_app("macos", &image));
-        assert!(!removable_app("windows", &image));
-        assert!(!removable_app("linux", Path::new("relative.AppImage")));
+        assert!(removable_app("macos", &bundle, ID));
+        assert!(!removable_app("macos", &bundle, "com.vouchcompute.app.dev"), "another channel's bundle id");
+        assert!(!removable_app("macos", &other, ID), "another app's bundle");
+        assert!(removable_app("linux", &image, ID));
+        assert!(!removable_app("macos", d.path(), ID), "a plain folder");
+        assert!(!removable_app("linux", d.path(), ID));
+        assert!(!removable_app("linux", &bundle, ID));
+        assert!(!removable_app("macos", &image, ID));
+        assert!(!removable_app("windows", &image, ID));
+        assert!(!removable_app("linux", Path::new("relative.AppImage"), ID));
+        #[cfg(unix)]
+        {
+            let link = d.path().join("Link.AppImage");
+            std::os::unix::fs::symlink(&image, &link).unwrap();
+            assert!(!removable_app("linux", &link, ID), "a symlink is not the app");
+        }
+    }
+
+    #[test]
+    fn plist_bundle_ids() {
+        assert_eq!(plist_bundle_id(&plist(ID)).as_deref(), Some(ID));
+        assert_eq!(plist_bundle_id("<plist/>"), None);
+        assert_eq!(plist_bundle_id("<key>CFBundleIdentifier</key><integer>1</integer>"), None);
+        assert_eq!(plist_bundle_id("bplist00"), None);
+    }
+
+    #[test]
+    fn processes_are_matched_by_full_program_path() {
+        let dir = Path::new("/opt/Vouch Compute/bin");
+        let programs = agent_programs(dir);
+        assert!(is_program(&dir.join("pool-core"), &programs));
+        assert!(is_program(&dir.join("pool-runner"), &programs));
+        assert!(is_program(Path::new(&format!("{} (deleted)", programs[0].display())), &programs));
+        assert!(!is_program(Path::new("/home/dev/src/target/debug/pool-core"), &programs), "a same-named program elsewhere");
+        assert!(!is_program(&dir.join("pool-core-old"), &programs));
+        assert!(!is_program(&dir.join("VouchCompute"), &programs));
+    }
+
+    #[test]
+    fn an_env_chosen_data_dir_is_deleted_only_when_it_is_ours() {
+        let d = tempfile::tempdir().unwrap();
+        let home = d.path().join("home");
+        let ours = home.join("dev-data");
+        let foreign = home.join("Documents");
+        std::fs::create_dir_all(&ours).unwrap();
+        std::fs::create_dir_all(&foreign).unwrap();
+        std::fs::write(ours.join("state.json"), "{}").unwrap();
+        std::fs::write(foreign.join("notes.txt"), "mine").unwrap();
+        assert!(data_dir_is_deletable(&ours, &home));
+        assert!(!data_dir_is_deletable(&foreign, &home), "no marker file");
+        std::fs::write(home.join("config.json"), "{}").unwrap();
+        assert!(!data_dir_is_deletable(&home, &home), "the home folder itself");
+        std::fs::write(d.path().join("state.json"), "{}").unwrap();
+        assert!(!data_dir_is_deletable(d.path(), &home), "a folder above the home folder");
+        assert!(!data_dir_is_deletable(Path::new("relative"), &home));
+        assert!(!data_dir_is_deletable(&home.join("missing"), &home));
+    }
+
+    // A link inside our folders (a models folder the user moved to another drive with a junction or a symlink) is
+    // removed as a link: the files it points to stay.
+    #[test]
+    fn remove_path_removes_links_without_following_them() {
+        let d = tempfile::tempdir().unwrap();
+        let victim = d.path().join("victim");
+        std::fs::create_dir_all(&victim).unwrap();
+        std::fs::write(victim.join("canary.txt"), "keep me").unwrap();
+        let data = d.path().join("data");
+        std::fs::create_dir_all(data.join("models")).unwrap();
+        std::fs::write(data.join("state.json"), "{}").unwrap();
+        link_dir(&victim, &data.join("models").join("moved"));
+        link_dir(&victim, &d.path().join("top-link"));
+        remove_path(&data).unwrap();
+        assert!(!data.exists(), "the data folder was left");
+        assert_eq!(std::fs::read_to_string(victim.join("canary.txt")).unwrap(), "keep me", "a linked folder's files were deleted");
+        // the path itself a link: only the link goes
+        remove_path(&d.path().join("top-link")).unwrap();
+        assert!(std::fs::symlink_metadata(d.path().join("top-link")).is_err());
+        assert!(victim.join("canary.txt").is_file());
+    }
+
+    // What `remove_dir_all` leaves after an error is swept the same way: links go as links, never entered.
+    #[test]
+    fn sweep_removes_links_and_files_but_never_enters_a_link() {
+        let d = tempfile::tempdir().unwrap();
+        let victim = d.path().join("victim");
+        std::fs::create_dir_all(victim.join("sub")).unwrap();
+        std::fs::write(victim.join("sub").join("canary.txt"), "keep me").unwrap();
+        let data = d.path().join("data");
+        std::fs::create_dir_all(data.join("a").join("b")).unwrap();
+        std::fs::write(data.join("a").join("b").join("f"), "x").unwrap();
+        link_dir(&victim, &data.join("a").join("link"));
+        sweep(&data);
+        assert!(!data.exists());
+        assert!(victim.join("sub").join("canary.txt").is_file());
+    }
+
+    #[cfg(unix)]
+    fn link_dir(target: &Path, link: &Path) {
+        std::os::unix::fs::symlink(target, link).unwrap();
+    }
+
+    // A junction (what a user makes with `mklink /J`, no administrator rights needed)
+    #[cfg(windows)]
+    fn link_dir(target: &Path, link: &Path) {
+        let ok = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(link)
+            .arg(target)
+            .stdout(std::process::Stdio::null())
+            .status()
+            .unwrap()
+            .success();
+        assert!(ok, "mklink /J failed");
+        assert!(is_link(&std::fs::symlink_metadata(link).unwrap()), "a junction is a link");
+    }
+
+    #[test]
+    fn the_log_is_a_new_private_file_and_never_follows_a_planted_name() {
+        let d = tempfile::tempdir().unwrap();
+        let lines = vec!["uninstall".to_string(), "done".to_string()];
+        let first = write_log_in(d.path(), &lines).unwrap();
+        assert_eq!(first, d.path().join("vouch-compute-uninstall.log"));
+        assert_eq!(std::fs::read_to_string(&first).unwrap(), "uninstall\ndone\n");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(std::fs::metadata(&first).unwrap().permissions().mode() & 0o777, 0o600);
+        }
+        // the name is taken: a new, unique file; the old one is not touched
+        let second = write_log_in(d.path(), &["again".to_string()]).unwrap();
+        assert_ne!(second, first);
+        assert!(second.file_name().unwrap().to_str().unwrap().starts_with("vouch-compute-uninstall-"));
+        assert_eq!(std::fs::read_to_string(&first).unwrap(), "uninstall\ndone\n");
+        #[cfg(unix)]
+        {
+            // a symlink planted under the name is neither followed nor truncated
+            let e = tempfile::tempdir().unwrap();
+            let victim = e.path().join("victim");
+            std::fs::write(&victim, "precious").unwrap();
+            std::os::unix::fs::symlink(&victim, e.path().join("vouch-compute-uninstall.log")).unwrap();
+            let p = write_log_in(e.path(), &lines).unwrap();
+            assert_ne!(p, e.path().join("vouch-compute-uninstall.log"));
+            assert_eq!(std::fs::read_to_string(&victim).unwrap(), "precious");
+        }
     }
 
     #[test]

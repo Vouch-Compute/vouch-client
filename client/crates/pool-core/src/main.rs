@@ -4,10 +4,10 @@
 //!   pool-core --headless      agent + control channel, logs to stderr (P1 worker mode)
 //!   pool-core version
 //!   pool-core sandbox-probe [probe args]   dev builds only: run `pool-runner probe` in the job sandbox (e2e)
-//!   pool-core uninstall-cleanup [--delete-data | --keep-data]   run by the Windows uninstaller (`uninstall::cleanup`)
-//!   pool-core uninstall-app [--app-pid N] [--remove-app PATH] [--self-delete]   the app's "Uninstall" on macOS/Linux
+//!   pool-core uninstall-cleanup [--delete-data | --keep-data] [--remove-backends]   run by the Windows uninstaller (`uninstall::cleanup`)
+//!   pool-core uninstall-app [--app-pid N] [--agent-dir DIR] [--remove-app PATH] [--self-delete]   the app's "Uninstall" on macOS/Linux
 //!
-//! Data dir: `POOL_DATA_DIR` or the per-user local app data dir. Config: `<data>/config.json` and
+//! Data dir: the per-user local app data dir (`POOL_DATA_DIR` in dev builds only). Config: `<data>/config.json` and
 //! `POOL_ENGINE_WS_URL`, `POOL_VAULT_URL`, `POOL_WEB_URL`, `POOL_RUNNER_PATH`; release builds ignore the endpoint
 //! values and always use the release hosts.
 
@@ -26,7 +26,8 @@ async fn main() -> anyhow::Result<()> {
         return sandbox_probe(&args[1..]);
     }
     if args.first().map(String::as_str) == Some("uninstall-cleanup") {
-        for line in pool_core::uninstall::cleanup(pool_core::uninstall::DataChoice::from_args(&args[1..])).await {
+        let remove_backends = args[1..].iter().any(|a| a == "--remove-backends");
+        for line in pool_core::uninstall::cleanup(pool_core::uninstall::DataChoice::from_args(&args[1..]), remove_backends).await {
             println!("{line}");
         }
         return Ok(());

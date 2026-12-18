@@ -43,7 +43,6 @@
   },
   "installer": {
     "stillRunning": "Vouch Compute aracısı hâlâ çalışıyor ve durdurulamadı, bu yüzden kurulum devam edemiyor. Tekrar deneyin ya da bilgisayarı yeniden başlatıp yükleyiciyi yeniden çalıştırın.",
-    "leftoverAfterRestart": "Vouch Compute kaldırıldı, ancak bazı dosyaları hâlâ kullanımdaydı. Bu dosyalar bilgisayarı yeniden başlattığınızda silinecek:\n\n{path}",
     "leftoverDeleteByHand": "Vouch Compute kaldırıldı, ancak bazı dosyaları silinemedi. Bilgisayarı yeniden başlatın, ardından bu klasörü silin:\n\n{path}",
     "keepData": "Modelleri ve ayarları yeniden kurulum için sakla",
     "deleteData": "Uygulama verilerini ve cihaz anahtarını da sil"

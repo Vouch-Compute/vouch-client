@@ -4,10 +4,15 @@
 // after an uninstall) and of the generated message block (current with src-tauri/locales, fits NSIS's string size).
 // On Windows with makensis (Tauri's copy in %LOCALAPPDATA%\tauri\NSIS, or MAKENSIS / PATH): the hooks are compiled into
 // a small stand-in for Tauri's installer and run against stand-in helpers (copies of Windows' waitfor.exe named
-// pool-core.exe and pool-runner.exe in a temporary install folder, or a small recorder that writes down how the hooks
-// called pool-core.exe). The harness has its own product name and bundle id, so the data folders, the Run value and
-// the StartupApproved value it works on are its own, never those of an installed Vouch Compute. Nothing is installed;
-// every process it starts is stopped and every folder and value it creates is removed at the end.
+// pool-core.exe and pool-runner.exe in a temporary install folder, a small recorder that writes down how the hooks
+// called pool-core.exe, or a dev build of the real pool-core, which this test builds). The harness has its own
+// product name and bundle id, so the data folders, the Run value and the StartupApproved value it works on are its
+// own, never those of an installed Vouch Compute; the real pool-core is pointed at them with POOL_UNINSTALL_BUNDLE_ID
+// and POOL_DATA_DIR (dev builds only) and never touches the TPM. Nothing is installed; every process it starts is
+// stopped and every folder and value it creates is removed at the end.
+//
+// T-330 (vault B1): NSIS `RMDir /r` follows junctions. The run cases put junctions with canary files behind them in
+// models\ and in backends\, and check that the canaries survive every kind of uninstall.
 const { spawn, spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 const os = require("node:os");
@@ -27,10 +32,13 @@ const ok = (c, m) => { if (!c) fail(m); };
 ok(raw.charCodeAt(0) === 0xfeff, "hooks.nsh must start with a UTF-8 byte order mark (makensis reads it in the system code page otherwise)");
 const code = raw.replace(/^﻿/, "").split("\n").map((l) => l.replace(/^\s*;.*$/, "").replace(/\s;\s.*$/, "")).join("\n");
 ok(!/\$%[A-Za-z_]/.test(code), "hooks.nsh uses $%VAR%: NSIS expands it on the build machine, not on the user's computer (T-257)");
-// taskkill with a USERNAME filter, or /T with any filter, takes over a minute per call when the installer runs it
-ok(!/taskkill[^\n]*USERNAME/i.test(code), "taskkill must not filter on USERNAME (slow, and 0.2.0 baked the build machine's user into it)");
-ok(!/taskkill[^\n]*\/T\b[^\n]*\/FI|taskkill[^\n]*\/FI[^\n]*\/T\b/i.test(code), "taskkill must not combine /T with /FI (over a minute per call)");
-ok(/ProcessIdToSessionId/.test(code), "the taskkill fallback must be limited to this logon session, read at run time");
+// T-330 (vault N1): processes are stopped by their files (Restart Manager) or their full program path, never by name
+ok(!/taskkill/i.test(code), "no taskkill: it matches by image name and can stop a same-named program elsewhere");
+ok(/SetEnvironmentVariable\(t "VOUCH_INSTDIR", t "\$INSTDIR"\)/.test(code) && /\$\$own -contains \$\$_\.Path/.test(code),
+  "the fallback must stop only processes whose program path is in $INSTDIR (VOUCH_INSTDIR)");
+// T-330 (vault B1, R1): no recursive delete (RMDir /r follows junctions) and no boot-time delete (runs as SYSTEM)
+ok(!/RMDir\s+\/r/i.test(code), "the hooks must never delete a folder recursively (NSIS RMDir /r follows junctions): pool-core does it");
+ok(!/\/REBOOTOK/i.test(code), "the hooks must never schedule a delete for the next restart (/REBOOTOK runs as SYSTEM)");
 const macro = (name) => {
   const m = code.match(new RegExp(`!macro ${name}\\b[^\\n]*\\n([\\s\\S]*?)\\n!macroend`));
   if (!m) fail(`no macro ${name}`);
@@ -46,8 +54,7 @@ const order = (text, label, ...parts) => {
 };
 order(macro("VOUCH_STOP_ALL"), "stop order", "CheckIfAppIsRunning", "VOUCH_STOP_HELPERS");
 const stop = macro("VOUCH_STOP_HELPERS");
-order(stop, "helpers", "${Do}", "VOUCH_COUNT_IN_USE", "${ExitDo}", "RestartManager_Shutdown", "taskkill /F /IM pool-core.exe",
-  "taskkill /F /IM pool-runner.exe", "Sleep", "${Loop}");
+order(stop, "helpers", "${Do}", "VOUCH_COUNT_IN_USE", "${ExitDo}", "RestartManager_Shutdown", "${If} $R8 = 4", "Stop-Process", "Sleep", "${Loop}");
 ok(/VOUCH_STOP_TRIES/.test(stop), "the wait must have a limit");
 const inUse = macro("VOUCH_COUNT_IN_USE");
 for (const f of ["${MAINBINARYNAME}.exe", "pool-core.exe", "pool-runner.exe"]) ok(inUse.includes(`$INSTDIR\\${f}`), `the in-use check misses ${f}`);
@@ -58,13 +65,18 @@ order(macro("NSIS_HOOK_PREINSTALL"), "preinstall", "VOUCH_STOP_ALL", "${DoWhile}
 const pre = macro("NSIS_HOOK_PREUNINSTALL");
 order(pre, "preuninstall", "VOUCH_STOP_ALL", "$UpdateMode <> 1", "uninstall-cleanup", "VOUCH_STOP_HELPERS");
 // T-330: a real uninstall deletes everything unless "keep" is ticked; the reinstall's uninstall step keeps by default
-order(pre, "preuninstall modes", "$EXEDIR == $INSTDIR", "uninstall-cleanup --delete-data", "uninstall-cleanup'", "${ElseIf} $DeleteAppDataCheckboxState = 1",
-  "uninstall-cleanup --keep-data", "StrCpy $DeleteAppDataCheckboxState 0", "${Else}", "uninstall-cleanup --delete-data", "StrCpy $DeleteAppDataCheckboxState 1");
+order(pre, "preuninstall modes", "StrCpy $VouchDeleteData 0", "$EXEDIR == $INSTDIR", "uninstall-cleanup --delete-data'", "StrCpy $VouchDeleteData 1",
+  "uninstall-cleanup'", "${ElseIf} $DeleteAppDataCheckboxState = 1", "uninstall-cleanup --keep-data --remove-backends'", "${Else}",
+  "uninstall-cleanup --delete-data --remove-backends'", "StrCpy $VouchDeleteData 1", "VOUCH_STOP_HELPERS", "${EndIf}", "StrCpy $DeleteAppDataCheckboxState 0");
+// Tauri's own `RmDir /r` of the data folders runs when $DeleteAppDataCheckboxState is 1: the hook must end with it at 0
+ok(/StrCpy \$DeleteAppDataCheckboxState 0\s*$/.test(pre.split("!insertmacro VOUCH_RESTORE_REGISTERS")[0].trimEnd()),
+  "preuninstall must set $DeleteAppDataCheckboxState to 0 last, so Tauri's RmDir /r never runs");
+ok(!/StrCpy \$DeleteAppDataCheckboxState 1/.test(code), "nothing may set $DeleteAppDataCheckboxState to 1");
 const post = macro("NSIS_HOOK_POSTUNINSTALL");
-order(post, "postuninstall", "$UpdateMode = 1", "SetErrorLevel 2", "${Else}", "CurrentVersion\\Run\" \"${PRODUCTNAME}\"",
-  "StartupApproved\\Run\" \"${PRODUCTNAME}\"", "Delete /REBOOTOK \"$INSTDIR\\pool-core.exe\"", "RMDir /REBOOTOK \"$INSTDIR\"",
-  "$DeleteAppDataCheckboxState = 1", "VOUCH_REMOVE_LEFTOVER \"$LOCALAPPDATA\\${BUNDLEID}\"", "VOUCH_REMOVE_LEFTOVER \"$APPDATA\\${BUNDLEID}\"",
-  "VOUCH_TEXT_leftoverDeleteByHand", "VOUCH_TEXT_leftoverAfterRestart", "VOUCH_MESSAGE", "SetErrorLevel 2");
+order(post, "postuninstall", "$VouchDeleteData = 1", "DeleteRegKey SHCTX \"${MANUPRODUCTKEY}\"", "$UpdateMode = 1", "SetErrorLevel 2", "${Else}",
+  "CurrentVersion\\Run\" \"${PRODUCTNAME}\"", "StartupApproved\\Run\" \"${PRODUCTNAME}\"", "Delete \"$INSTDIR\\pool-core.exe\"",
+  "RMDir \"$INSTDIR\\backends\"", "RMDir \"$INSTDIR\"", "$VouchDeleteData = 1", "VOUCH_REPORT_LEFTOVER \"$LOCALAPPDATA\\${BUNDLEID}\"",
+  "VOUCH_REPORT_LEFTOVER \"$APPDATA\\${BUNDLEID}\"", "VOUCH_TEXT_leftoverDeleteByHand", "VOUCH_MESSAGE", "SetErrorLevel 2");
 ok(!/RMDir \/r[^\n]*"\$INSTDIR"/.test(code), "never delete the install folder recursively: the user may have picked a folder with other files");
 // the data checkbox: its label comes from the hooks, through the custom English language file
 ok(/!define MUI_CUSTOMFUNCTION_UNGUIINIT un\.VouchGuiInit/.test(code) && /Function un\.VouchGuiInit[\s\S]*VOUCH_TEXT_deleteData \$VouchDataLabel[\s\S]*VOUCH_TEXT_keepData \$VouchDataLabel[\s\S]*FunctionEnd/.test(code),
@@ -147,7 +159,7 @@ ok(cliVersion === "2.12.5", `@tauri-apps/cli is ${cliVersion}: compare windows/E
     const alive = (p) => { try { process.kill(p.pid, 0); return true; } catch { return false; } };
     const log = path.join(tmp, "calls.log");
     const harnessRun = (mode, dir, opts) => spawnSync((opts && opts.exe) || harness, [`/MODE=${mode}`, ...(opts && opts.keep ? ["/KEEP=1"] : [])],
-      { encoding: "utf8", timeout: 60000, env: { ...process.env, VOUCH_TEST_INSTDIR: dir, VOUCH_TEST_LOG: log } });
+      { encoding: "utf8", timeout: 60000, env: { ...process.env, ...coreEnv, VOUCH_TEST_INSTDIR: dir, VOUCH_TEST_LOG: log } });
     const calls = () => { try { return fs.readFileSync(log, "utf8"); } catch { return ""; } finally { fs.rmSync(log, { force: true }); } };
     const recorder = fs.readFileSync(path.join(tmp, "recorder.exe"));
     const local = path.join(process.env.LOCALAPPDATA, bundleId);
@@ -162,6 +174,24 @@ ok(cliVersion === "2.12.5", `@tauri-apps/cli is ${cliVersion}: compare windows/E
     cleanups.push(() => { for (const d of [local, roaming]) fs.rmSync(d, { recursive: true, force: true }); for (const k of [RUN, APPROVED]) spawnSync("reg", ["delete", k, "/v", product, "/f"]); });
     const withRecorder = (d) => fs.writeFileSync(path.join(d, "pool-core.exe"), recorder);
     const settle = () => new Promise((r) => setTimeout(r, 500));
+    // a dev build of the real pool-core, pointed at the harness's own bundle id and data folder (POOL_UNINSTALL_BUNDLE_ID
+    // and POOL_DATA_DIR work in dev builds only); its config keeps it off the TPM and off any server
+    const realCore = buildPoolCore();
+    const withRealCore = (d) => fs.copyFileSync(realCore, path.join(d, "pool-core.exe"));
+    const coreEnv = { POOL_UNINSTALL_BUNDLE_ID: bundleId, POOL_DATA_DIR: local };
+    const coreConfig = () => fs.writeFileSync(path.join(local, "config.json"), JSON.stringify({ prefer_tpm: false, vault_url: "http://127.0.0.1:9" }));
+    // junctions (mklink /J needs no administrator rights) to folders outside ours, each with a canary that must survive
+    const victims = path.join(tmp, "victims");
+    const canary = (name) => { const v = path.join(victims, name); fs.mkdirSync(v, { recursive: true }); fs.writeFileSync(path.join(v, "canary.txt"), "keep me"); return v; };
+    const junction = (link, target) => {
+      const r = spawnSync("cmd", ["/C", "mklink", "/J", link, target], { encoding: "utf8" });
+      ok(r.status === 0, `mklink /J failed: ${r.stdout}${r.stderr}`);
+    };
+    const canariesIntact = (label, ...vs) => { for (const v of vs) ok(fs.readFileSync(path.join(v, "canary.txt"), "utf8") === "keep me", `${label}: a canary behind a junction was deleted (${v})`); };
+    const MANU = `HKCU\\Software\\${bundleId}-maker`;
+    const manuSet = () => spawnSync("reg", ["add", `${MANU}\\${product}`, "/ve", "/d", "C:\\x", "/f"]).status === 0;
+    const manuHas = () => spawnSync("reg", ["query", `${MANU}\\${product}`]).status === 0;
+    cleanups.push(() => spawnSync("reg", ["delete", MANU, "/f"]));
 
     // 1. uninstall while the agent and a job runner run: both are stopped and nothing is left
     {
@@ -204,18 +234,44 @@ ok(cliVersion === "2.12.5", `@tauri-apps/cli is ${cliVersion}: compare windows/E
       ok(!alive(core), "the install left the old agent running");
       ok(fs.readFileSync(path.join(d, "pool-core.exe"), "utf8") === "new version", "the agent was not replaced");
     }
-    // 4. a real uninstall, by default: the device is removed (--delete-data), the data folders and the login item go
+    // 4. a real uninstall, by default, with the real pool-core: the data folders, backends\ and the login item go;
+    //    the junctions in models\, in the roaming folder and in backends\ go as links, the files behind them stay
     {
       const d = instdir("clean");
-      withRecorder(d);
+      withRealCore(d);
       dataDirs();
+      coreConfig();
+      const [vm, vr, vb] = [canary("models"), canary("roaming"), canary("backends")];
+      junction(path.join(local, "models", "moved"), vm);
+      junction(path.join(roaming, "linked"), vr);
+      junction(path.join(d, "backends", "ort-directml", "linked"), vb);
       ok(regSet(RUN, "REG_SZ", `"${path.join(d, "VouchCompute.exe")}" --background`) && regSet(APPROVED, "REG_BINARY", "020000000000000000000000"), "could not create the test login item");
+      ok(manuSet(), "could not create the test install-location key");
       const r = harnessRun("uninstall", d);
       ok(r.status === 0, `default uninstall exit code ${r.status}, expected 0`);
-      ok(/uninstall-cleanup --delete-data/.test(calls()), "a real uninstall must remove the device and its keys (--delete-data)");
       ok(!fs.existsSync(local) && !fs.existsSync(roaming), "a real uninstall left the data folders");
       ok(!regHas(RUN) && !regHas(APPROVED), "a real uninstall left the login item (Run or StartupApproved value)");
-      ok(!fs.existsSync(d), "a real uninstall left the install folder");
+      ok(!manuHas(), "a real uninstall left the install-location key (Tauri deletes it with the data)");
+      ok(!fs.existsSync(d), `a real uninstall left the install folder: ${fs.existsSync(d) ? fs.readdirSync(d, { recursive: true }).join(", ") : ""}`);
+      canariesIntact("default uninstall", vm, vr, vb);
+    }
+    // 4b. the same with a pool-core that deletes nothing (it failed, or is missing): NSIS must not delete the data
+    //     folders itself either (no RMDir /r anywhere), so everything is still there, reported, and the exit code is 2
+    {
+      const d = instdir("clean-recorded");
+      withRecorder(d);
+      dataDirs();
+      const vm = canary("models-b");
+      junction(path.join(local, "models", "moved"), vm);
+      const vb = canary("backends-b");
+      junction(path.join(d, "backends", "ort-directml", "linked"), vb);
+      const r = harnessRun("uninstall", d);
+      ok(r.status === 2, `uninstall with a pool-core that deleted nothing: exit code ${r.status}, expected 2`);
+      ok(/uninstall-cleanup --delete-data --remove-backends/.test(calls()), "a real uninstall must call --delete-data --remove-backends");
+      ok(fs.existsSync(path.join(local, "state.json")) && fs.existsSync(path.join(roaming, "state.json")), "NSIS deleted the data folders itself");
+      canariesIntact("pool-core deleted nothing", vm, vb);
+      for (const dd of [local, roaming]) fs.rmSync(dd, { recursive: true, force: true }); // fs.rmSync does not follow junctions
+      canariesIntact("test cleanup", vm, vb);
     }
     // 5. a real uninstall with "keep the models and settings" ticked: the device still goes, the data folders stay
     {
@@ -225,37 +281,43 @@ ok(cliVersion === "2.12.5", `@tauri-apps/cli is ${cliVersion}: compare windows/E
       const r = harnessRun("uninstall", d, { keep: true });
       ok(r.status === 0, `keep uninstall exit code ${r.status}, expected 0`);
       const c = calls();
-      ok(/uninstall-cleanup --keep-data/.test(c) && !/--delete-data/.test(c), `keeping the models must still remove the device (--keep-data), got: ${c}`);
+      ok(/uninstall-cleanup --keep-data --remove-backends/.test(c) && !/--delete-data/.test(c), `keeping the models must still remove the device (--keep-data), got: ${c}`);
       ok(fs.existsSync(path.join(local, "models", "bge-m3")) && fs.existsSync(path.join(roaming, "state.json")), "keep: the data folders were deleted");
       ok(!fs.existsSync(d), "keep: the install folder was left");
     }
     // 6. the uninstall step of a reinstall (the uninstaller runs from the install folder): data and device stay by
     //    default; the ticked box ("Also delete the app data and the device key") deletes them
     {
-      for (const tick of [false, true]) {
-        const d = instdir(tick ? "reinstall-delete" : "reinstall");
-        withRecorder(d);
+      for (const [tick, real] of [[false, false], [true, false], [true, true]]) {
+        const d = instdir(`reinstall-${tick ? "delete" : "keep"}-${real ? "real" : "rec"}`);
+        if (real) withRealCore(d); else withRecorder(d);
         dataDirs();
+        if (real) coreConfig();
+        const vm = canary(`reinstall-${tick}-${real}`);
+        junction(path.join(local, "models", "moved"), vm);
         const exe = path.join(d, "uninstall-step.exe");
         fs.copyFileSync(harness, exe);
         const r = harnessRun("uninstall", d, { exe, keep: tick });
         const c = calls();
         ok(r.status === 0 || r.status === 2, `reinstall step exit code ${r.status}`);
-        if (tick) {
-          ok(/uninstall-cleanup --delete-data/.test(c), `reinstall step, box ticked: expected --delete-data, got: ${c}`);
+        if (tick && real) {
           ok(!fs.existsSync(local), "reinstall step, box ticked: the data folder was kept");
+        } else if (tick) {
+          ok(/uninstall-cleanup --delete-data\s*$/m.test(c), `reinstall step, box ticked: expected --delete-data (and no --remove-backends), got: ${c}`);
         } else {
           ok(/uninstall-cleanup\s*$/m.test(c) && !/--(delete|keep)-data/.test(c), `reinstall step: the device must stay, got: ${c}`);
           ok(fs.existsSync(path.join(local, "models", "bge-m3")), "reinstall step: the data folder was deleted");
         }
-        fs.rmSync(d, { recursive: true, force: true });
+        canariesIntact("reinstall step", vm);
+        for (const dd of [d, local, roaming]) fs.rmSync(dd, { recursive: true, force: true });
       }
     }
     // 7. a program holds a file in the data folder: the uninstall waits, then reports the folder and ends with 2
     {
       const d = instdir("data-locked");
-      withRecorder(d);
+      withRealCore(d);
       dataDirs();
+      coreConfig();
       const holder = run(path.join(local, "EBWebView-standin.exe"));
       await settle();
       const t0 = Date.now();
@@ -298,6 +360,17 @@ function done() {
   process.exitCode = bad ? 1 : 0;
 }
 
+// `cargo build -p pool-core --bin pool-core` (a dev build, as POOL_UNINSTALL_BUNDLE_ID needs), honouring CARGO_TARGET_DIR.
+function buildPoolCore() {
+  const client = path.resolve(app, "..");
+  const b = spawnSync("cargo", ["build", "-p", "pool-core", "--bin", "pool-core"], { cwd: client, encoding: "utf8", timeout: 900000 });
+  if (b.status !== 0) throw new Error(`cargo build -p pool-core failed:\n${b.stderr}`);
+  const target = process.env.CARGO_TARGET_DIR || path.join(client, "target");
+  const exe = path.join(target, "debug", "pool-core.exe");
+  if (!fs.existsSync(exe)) throw new Error(`no ${exe} after the build`);
+  return exe;
+}
+
 function findMakensis() {
   const c = [process.env.MAKENSIS, process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, "tauri", "NSIS", "makensis.exe")].filter(Boolean);
   for (const p of c) if (fs.existsSync(p)) return p;
@@ -325,6 +398,8 @@ SilentInstall silent
 !define PRODUCTNAME "${product}"
 !define BUNDLEID "${bundleId}"
 !define VERSION "0.0.0"
+!define MANUKEY "Software\\${bundleId}-maker"
+!define MANUPRODUCTKEY "\${MANUKEY}\\\${PRODUCTNAME}"
 Var UpdateMode
 Var DeleteAppDataCheckboxState
 Var PassiveMode

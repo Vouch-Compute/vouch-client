@@ -223,9 +223,19 @@ pub struct BenchmarkStatus {
     pub finished_ms: Option<u64>,
 }
 
+/// `POOL_DATA_DIR`, in dev builds only. Release builds ignore it, as they ignore the endpoint overrides: the data dir
+/// of a release is always the per-user one, so an inherited environment cannot point the agent (or the uninstall,
+/// which deletes the data dir) somewhere else.
+pub fn data_dir_override() -> Option<PathBuf> {
+    if !cfg!(feature = "dev-trust") {
+        return None;
+    }
+    std::env::var_os("POOL_DATA_DIR").filter(|v| !v.is_empty()).map(PathBuf::from)
+}
+
 pub fn default_data_dir() -> PathBuf {
-    if let Ok(d) = std::env::var("POOL_DATA_DIR") {
-        return d.into();
+    if let Some(d) = data_dir_override() {
+        return d;
     }
     // `<local data dir>/<bundle id>`: Windows `%LOCALAPPDATA%\com.vouchcompute.app[.dev]`, Linux
     // `~/.local/share/com.vouchcompute.app[.dev]`, macOS `~/Library/Application Support/com.vouchcompute.app[.dev]`.
