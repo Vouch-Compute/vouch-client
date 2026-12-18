@@ -15,6 +15,11 @@ if dpkg -s vouch-compute >/dev/null 2>&1 || [ -e /usr/bin/pool-core ] || [ -e /u
   exit 1
 fi
 
+# the maintainer scripts ship in the release .deb: no dev bundle id or dev update channel in them (client-release.yml)
+if grep -l -F -e 'com.vouchcompute.app.dev' -e 'updates/vouchcompute-dev' "$here/packaging/linux/deb/prerm" "$here/packaging/linux/deb/postrm"; then
+  echo "FAIL the .deb maintainer scripts name the dev bundle id or update channel"; exit 1
+fi
+
 work=$(mktemp -d)
 user=vouchdebtest
 home=/home/$user
@@ -53,6 +58,8 @@ data() {
   for d in .local/share .config .cache; do mkdir -p "$home/$d/com.vouchcompute.app/models"; done
   mkdir -p "$home/.config/autostart" /root/.config/autostart
   printf '[Desktop Entry]\nType=Application\nName=Vouch Compute\nExec=/usr/bin/VouchCompute --background\n' >"$home/.config/autostart/Vouch Compute.desktop"
+  # the user's files belong to the user (postrm works on them as the user)
+  chown -R $user:$user "$home"
   # an AppImage's entry has the same name but starts another file: it stays
   [ -e "/root/.config/autostart/Vouch Compute.desktop" ] && fail "root already has a Vouch Compute autostart entry"
   printf '[Desktop Entry]\nType=Application\nName=Vouch Compute\nExec="/opt/Vouch Compute.AppImage" --background\n' >"/root/.config/autostart/Vouch Compute.desktop"
@@ -78,9 +85,15 @@ pgrep -f "$work/appimage/pool-core" >/dev/null || fail "remove stopped an AppIma
 [ -e "/root/.config/autostart/Vouch Compute.desktop" ] || fail "remove deleted an AppImage's login item"
 [ -d "$home/.local/share/com.vouchcompute.app/models" ] || fail "remove deleted the user's data (only purge does)"
 
-# 3. purge: the data of every user goes
+# 3. purge: the data of every user goes. The user has pointed ~/.cache at a root-owned folder that also holds a
+#    com.vouchcompute.app folder: postrm works as the home's owner (vault R5), so that folder stays.
+victim=$work/victim
+mkdir -p "$victim/com.vouchcompute.app" && echo keep >"$victim/com.vouchcompute.app/canary"
+chmod 755 "$work" "$victim"
+rm -rf "$home/.cache" && ln -s "$victim" "$home/.cache" && chown -h $user:$user "$home/.cache"
 dpkg -P vouch-compute >/dev/null || fail "purge"
-for d in .local/share .config .cache; do [ -e "$home/$d/com.vouchcompute.app" ] && fail "purge left ~/$d/com.vouchcompute.app"; done
+for d in .local/share .config; do [ -e "$home/$d/com.vouchcompute.app" ] && fail "purge left ~/$d/com.vouchcompute.app"; done
+[ "$(cat "$victim/com.vouchcompute.app/canary" 2>/dev/null)" = keep ] || fail "purge followed the user's ~/.cache symlink and deleted a root-owned folder"
 rm -f "/root/.config/autostart/Vouch Compute.desktop"
 
 rmdir /root/.config/autostart 2>/dev/null
