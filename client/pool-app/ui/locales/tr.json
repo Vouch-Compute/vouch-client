@@ -61,7 +61,10 @@
     },
     "setup": {
       "title": "Bu cihaz hazırlanıyor",
-      "sub": "Bu bilgisayarın anahtarı hesabınıza kaydediliyor."
+      "sub": "Bu bilgisayarın anahtarı hesabınıza kaydediliyor.",
+      "stoppedTitle": "Kurulum tamamlanmadı",
+      "stoppedSub": "Bu bilgisayarda oturum açık, ancak bilgisayar henüz kaydedilmedi. Kaydetmek için kuruluma devam edin.",
+      "stoppedBlocked": "Bu bilgisayarın kaydı durdu. Nedenini ve sonraki adımı görmek için kuruluma devam edin."
     },
     "updateRequired": {
       "title": "Güncelleme gerekiyor",
@@ -456,7 +459,8 @@
     "pauseHour": "1 saat duraklat",
     "resumeNow": "Şimdi sürdür",
     "tryAgainNow": "Şimdi yeniden dene",
-    "goToUpdates": "Güncellemelere git"
+    "goToUpdates": "Güncellemelere git",
+    "continueSetup": "Kuruluma devam et"
   },
   "loading": {
     "starting": "Vouch Compute başlatılıyor…"

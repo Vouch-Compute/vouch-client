@@ -61,7 +61,10 @@
     },
     "setup": {
       "title": "Configuration de cet appareil",
-      "sub": "Enregistrement de la clé de cet ordinateur sur votre compte."
+      "sub": "Enregistrement de la clé de cet ordinateur sur votre compte.",
+      "stoppedTitle": "La configuration n'est pas terminée",
+      "stoppedSub": "Vous êtes connecté sur cet ordinateur, mais il n'est pas encore enregistré. Poursuivez la configuration pour l'enregistrer.",
+      "stoppedBlocked": "L'enregistrement de cet ordinateur s'est arrêté. Poursuivez la configuration pour en voir la raison et la marche à suivre."
     },
     "updateRequired": {
       "title": "Mise à jour nécessaire",
@@ -456,7 +459,8 @@
     "pauseHour": "Pause d’1 heure",
     "resumeNow": "Reprendre maintenant",
     "tryAgainNow": "Réessayer maintenant",
-    "goToUpdates": "Aller aux mises à jour"
+    "goToUpdates": "Aller aux mises à jour",
+    "continueSetup": "Poursuivre la configuration"
   },
   "loading": {
     "starting": "Démarrage de Vouch Compute…"

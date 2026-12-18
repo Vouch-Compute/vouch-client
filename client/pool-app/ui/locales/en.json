@@ -61,7 +61,10 @@
     },
     "setup": {
       "title": "Setting up this device",
-      "sub": "Registering this computer's key with your account."
+      "sub": "Registering this computer's key with your account.",
+      "stoppedTitle": "Setup isn't finished",
+      "stoppedSub": "This computer is signed in but not registered yet. Continue setup to register it.",
+      "stoppedBlocked": "Registering this computer stopped. Continue setup to see why and what to do next."
     },
     "updateRequired": {
       "title": "Update needed",
@@ -456,7 +459,8 @@
     "pauseHour": "Pause for 1 hour",
     "resumeNow": "Resume now",
     "tryAgainNow": "Try again now",
-    "goToUpdates": "Go to updates"
+    "goToUpdates": "Go to updates",
+    "continueSetup": "Continue setup"
   },
   "loading": {
     "starting": "Starting Vouch Compute…"

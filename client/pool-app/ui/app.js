@@ -132,7 +132,15 @@ function heroState(s, now) {
     return { key: "offline", tone: "muted", icon: "wifiOff", title: c === "offline" ? t("hero.offline.title") : t("hero.offline.connecting"),
       sub: r === null ? t("hero.offline.sub") : t("hero.offline.subRetry", { seconds: r }), action: "reconnect" };
   }
-  if (c === "not_enrolled") return { key: "setup", tone: "info", icon: "key", title: t("hero.setup.title"), sub: t("hero.setup.sub"), action: null };
+  if (c === "not_enrolled") {
+    // "Registering..." only while a registration really runs; any other state of a signed-in, unregistered computer
+    // (stopped, refused, waiting for the user's choice) says so and leads back to the setup step, never a dead end
+    const si = s.signin || {};
+    if (si.state === "enrolling") return { key: "setup", tone: "info", icon: "key", title: t("hero.setup.title"), sub: t("hero.setup.sub"), action: null };
+    const stopped = si.state === "blocked" || si.state === "error";
+    return { key: "setup", tone: stopped ? "warn" : "info", icon: stopped ? "alert" : "key", title: t("hero.setup.stoppedTitle"),
+      sub: stopped ? t("hero.setup.stoppedBlocked") : t("hero.setup.stoppedSub"), action: "continue-setup" };
+  }
   if (c === "update_required") return { key: "attention", tone: "warn", icon: "download", title: t("hero.updateRequired.title"), sub: t("hero.updateRequired.sub"), action: "update" };
   if (c === "revoked") return { key: "attention", tone: "danger", icon: "alert", title: t("hero.revoked.title"), sub: t("hero.revoked.sub"), action: null };
   if (st.job) return { key: "earning", tone: "ok", icon: "check", title: t("hero.earning.title"),
@@ -499,6 +507,7 @@ function heroActionHtml(h) {
     case "resume": return `<button type="button" class="btn btn-primary btn-lg" id="resume">${icon("play")}${tx("actions.resumeNow")}</button>`;
     case "resume-server": return `<button type="button" class="btn btn-primary btn-lg" data-control="resume">${icon("play")}${tx("common.resume")}</button>`;
     case "signin": return `<button type="button" class="btn btn-primary btn-lg" data-go-onboard="signin">${icon("user")}${tx("common.signIn")}</button>`;
+    case "continue-setup": return `<button type="button" class="btn btn-primary btn-lg" data-go-onboard="device">${icon("arrow")}${tx("actions.continueSetup")}</button>`;
     case "reconnect": return `<button type="button" class="btn btn-band" id="reconnect">${icon("refresh")}${tx("actions.tryAgainNow")}</button>`;
     case "update": return `<button type="button" class="btn btn-primary btn-lg" data-view="settings">${icon("download")}${tx("actions.goToUpdates")}</button>`;
     default: return "";
@@ -1360,6 +1369,9 @@ let localeRetry = false;
   setView(view);
   if (TAURI) { try { await invoke("ensure_core"); } catch (e) { /* shown by refresh */ } }
   await refresh();
+  // Setup was finished once in this window's storage, but this computer is signed in and not registered (a reinstall
+  // over the kept window storage, or a registration that stopped): reopen setup at the device step.
+  if (!onboardStep && snap && !snap.error && snap.signed_in && !snap.device_id) goStep("device");
   if (onboardStep === "consent" || onboardStep === "device") loadConsent();
   loadFor(view);
   // "DEV BUILD" stays unless both the app and its agent are release builds

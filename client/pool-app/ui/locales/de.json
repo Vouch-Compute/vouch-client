@@ -61,7 +61,10 @@
     },
     "setup": {
       "title": "Gerät wird eingerichtet",
-      "sub": "Der Schlüssel dieses Computers wird bei Ihrem Konto registriert."
+      "sub": "Der Schlüssel dieses Computers wird bei Ihrem Konto registriert.",
+      "stoppedTitle": "Die Einrichtung ist nicht abgeschlossen",
+      "stoppedSub": "Dieser Computer ist angemeldet, aber noch nicht registriert. Setzen Sie die Einrichtung fort, um ihn zu registrieren.",
+      "stoppedBlocked": "Die Registrierung dieses Computers wurde angehalten. Setzen Sie die Einrichtung fort, um den Grund und die nächsten Schritte zu sehen."
     },
     "updateRequired": {
       "title": "Update erforderlich",
@@ -456,7 +459,8 @@
     "pauseHour": "1 Stunde pausieren",
     "resumeNow": "Jetzt fortsetzen",
     "tryAgainNow": "Jetzt erneut versuchen",
-    "goToUpdates": "Zu den Updates"
+    "goToUpdates": "Zu den Updates",
+    "continueSetup": "Einrichtung fortsetzen"
   },
   "loading": {
     "starting": "Vouch Compute wird gestartet…"

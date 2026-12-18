@@ -61,7 +61,10 @@
     },
     "setup": {
       "title": "Menyiapkan perangkat ini",
-      "sub": "Mendaftarkan kunci komputer ini ke akun Anda."
+      "sub": "Mendaftarkan kunci komputer ini ke akun Anda.",
+      "stoppedTitle": "Penyiapan belum selesai",
+      "stoppedSub": "Anda sudah masuk di komputer ini, tetapi komputer ini belum terdaftar. Lanjutkan penyiapan untuk mendaftarkannya.",
+      "stoppedBlocked": "Pendaftaran komputer ini berhenti. Lanjutkan penyiapan untuk melihat alasannya dan langkah berikutnya."
     },
     "updateRequired": {
       "title": "Perlu pembaruan",
@@ -456,7 +459,8 @@
     "pauseHour": "Jeda 1 jam",
     "resumeNow": "Lanjutkan sekarang",
     "tryAgainNow": "Coba lagi sekarang",
-    "goToUpdates": "Ke pembaruan"
+    "goToUpdates": "Ke pembaruan",
+    "continueSetup": "Lanjutkan penyiapan"
   },
   "loading": {
     "starting": "Memulai Vouch Compute…"
