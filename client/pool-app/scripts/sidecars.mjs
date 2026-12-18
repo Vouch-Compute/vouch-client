@@ -4,6 +4,10 @@
 //   POOL_RELEASE=1 (the release-signing configuration; also POOL_RELEASE_FEATURES=prod)
 //     ->  --no-default-features (+ candle / nvml) --features release
 // With POOL_RELEASE=1 a dev-trust build fails to compile (pool-proto release guard).
+//   POOL_E2E=1 (the end-to-end test build of the packaged app, T-337, client/e2e)
+//     ->  --no-default-features (+ candle / nvml) --features e2e: release rules, but loopback endpoints and the local
+//         mock's KeySet roots. Never with POOL_RELEASE=1 (refused here and by the pool-proto e2e guard); the release
+//         marker check refuses its binaries.
 import { execFileSync } from "node:child_process";
 import { copyFileSync, mkdirSync, existsSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -24,7 +28,9 @@ const targetDir =
   JSON.parse(execFileSync("cargo", ["metadata", "--format-version", "1", "--no-deps"], { cwd: clientDir, encoding: "utf8" }))
     .target_directory;
 
+const e2e = process.env.POOL_E2E === "1";
 const prod = process.env.POOL_RELEASE_FEATURES === "prod" || process.env.POOL_RELEASE === "1";
+if (e2e && prod) throw new Error("POOL_E2E=1 is a test build and never a release (POOL_RELEASE=1)");
 if (prod) process.env.POOL_RELEASE = "1";
 // Runners include the ONNX Runtime backend on every target with a pinned runtime pack (crates/pool-runner/packs.json:
 // Windows x64 with DirectML, macOS arm64 and Linux x64 CPU-only). scripts/runtime-packs.mjs fetches the pack and checks
@@ -33,9 +39,10 @@ const packs = table.packs.filter((p) => p.target === targetKey(triple));
 const onnx = packs.some((p) => p.runtime === "onnxruntime");
 const runnerFeats = prod
   ? ["--no-default-features", "--features", onnx ? "candle,onnx" : "candle"]
+  : e2e ? ["--no-default-features", "--features", onnx ? "candle,onnx,e2e" : "candle,e2e"]
   : onnx ? ["--features", "onnx"] : [];
 const builds = [
-  ["pool-core", prod ? ["--no-default-features", "--features", "nvml,release"] : []],
+  ["pool-core", prod ? ["--no-default-features", "--features", "nvml,release"] : e2e ? ["--no-default-features", "--features", "nvml,e2e"] : []],
   ["pool-runner", runnerFeats],
 ];
 if (packs.length) execFileSync(process.execPath, [join(here, "runtime-packs.mjs"), "--target", targetKey(triple)], { stdio: "inherit" });

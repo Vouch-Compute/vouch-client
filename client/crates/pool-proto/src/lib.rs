@@ -35,12 +35,22 @@ compile_error!(
     "dev-trust is enabled in a release-signing build (POOL_RELEASE=1 / feature `release`): build with --no-default-features"
 );
 
+// The end-to-end test build (T-337, feature `e2e`) is never a release and never a dev-trust build either: it keeps the
+// release bundle id, keys and data folders, and only swaps the KeySet roots and endpoints for local test ones.
+#[cfg(all(feature = "e2e", any(pool_release, feature = "release", feature = "dev-trust")))]
+compile_error!("the e2e test build (feature `e2e`) cannot be a release-signing (POOL_RELEASE=1 / `release`) or dev-trust build");
+
 /// Embedded build information. The release signing step refuses any binary that contains `dev-trust=yes`
-/// (`client/ci/release-marker-check.sh`, security review R1 (b)). Binaries print it with `version`.
+/// (`client/ci/release-marker-check.sh`, security review R1 (b)), or the e2e test build's channel and marker.
+/// Binaries print it with `version`.
 #[cfg(feature = "dev-trust")]
 pub const BUILD_INFO: &str = "VOUCH-BUILD-INFO dev-trust=yes channel=dev";
-#[cfg(not(feature = "dev-trust"))]
+#[cfg(all(not(feature = "dev-trust"), feature = "e2e"))]
+pub const BUILD_INFO: &str = "VOUCH-BUILD-INFO dev-trust=no channel=e2e-test VOUCH-E2E-BUILD";
+#[cfg(all(not(feature = "dev-trust"), not(feature = "e2e")))]
 pub const BUILD_INFO: &str = "VOUCH-BUILD-INFO dev-trust=no channel=release";
+/// `true` in the end-to-end test build (T-337): loopback endpoints and the test KeySet roots of `client/e2e`.
+pub const E2E_BUILD: bool = cfg!(feature = "e2e");
 /// The app's bundle identifier. Dev builds use their own, so a dev build never shares a data dir,
 /// keychain entries or update channel with a release. The data dir is `<local data dir>/<BUNDLE_ID>`.
 #[cfg(feature = "dev-trust")]

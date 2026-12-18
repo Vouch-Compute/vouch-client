@@ -61,6 +61,11 @@ async fn open_link(app: AppHandle, kind: String) -> Result<(), String> {
 fn build_info() -> Value {
     let mut v = updater::info();
     v["uninstall"] = Value::from(uninstall::kind());
+    // the e2e test build's marker: the release marker check refuses any binary that carries it (T-337)
+    #[cfg(app_e2e)]
+    {
+        v["e2e"] = Value::from("VOUCH-E2E-BUILD app shell");
+    }
     v
 }
 

@@ -14,6 +14,10 @@ default = ["dev-trust", "nvml"]
 dev-trust = ["pool-proto/dev-trust", "pool-sandbox/dev-trust"]
 # Release-signing configuration (also POOL_RELEASE=1): refuses to compile together with dev-trust (pool-proto).
 release = ["pool-proto/release"]
+# The end-to-end test build of the packaged app (T-337, client/e2e): the release build with loopback endpoints from
+# POOL_E2E_*_URL and the mock's KeySet roots. Cannot compile with `release`/POOL_RELEASE=1 or dev-trust; the release
+# marker check refuses it. Build: --no-default-features --features nvml,e2e
+e2e = ["pool-proto/e2e", "pool-sandbox/e2e", "pool-runner/e2e"]
 # NVIDIA GPU temperature/power via NVML (loaded dynamically; absent library = no GPU readings).
 nvml = ["dep:nvml-wrapper"]
 

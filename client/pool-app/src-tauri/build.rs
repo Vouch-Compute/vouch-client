@@ -97,9 +97,22 @@ fn build_time() {
     println!("cargo:rustc-env=APP_BUILD_UNIX_S={t}");
 }
 
+/// The end-to-end test build of the packaged app (`POOL_E2E=1`, T-337, client/e2e): the shell talks to an agent
+/// that uses the release bundle id, so it must too. Never together with the release-signing configuration.
+fn e2e_build() {
+    println!("cargo::rustc-check-cfg=cfg(app_e2e)");
+    println!("cargo:rerun-if-env-changed=POOL_E2E");
+    if env::var("POOL_E2E").as_deref() != Ok("1") {
+        return;
+    }
+    assert!(env::var("POOL_RELEASE").as_deref() != Ok("1"), "POOL_E2E=1 is a test build and never a release (POOL_RELEASE=1)");
+    println!("cargo:rustc-cfg=app_e2e");
+}
+
 fn main() {
     build_time();
     release_channel();
+    e2e_build();
     sidecars_only_under_tauri_cli();
     runtime_packs();
     let mut attrs = tauri_build::Attributes::new();

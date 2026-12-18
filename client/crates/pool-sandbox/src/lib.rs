@@ -149,6 +149,11 @@ pub(crate) fn base_env(cfg: &SandboxConfig) -> Vec<(String, String)> {
     if let Ok(v) = std::env::var("POOL_DEV_TRUST_ROOTS") {
         env.push(("POOL_DEV_TRUST_ROOTS".into(), v));
     }
+    // the e2e test build's roots (T-337) reach the runner only in that build
+    #[cfg(feature = "e2e")]
+    if let Ok(v) = std::env::var("POOL_E2E_TRUST_ROOTS") {
+        env.push(("POOL_E2E_TRUST_ROOTS".into(), v));
+    }
     for k in ["RUST_LOG", "RUST_BACKTRACE"] {
         if let Ok(v) = std::env::var(k) {
             env.push((k.into(), v));

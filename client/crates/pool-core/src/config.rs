@@ -41,6 +41,10 @@ pub struct Config {
 pub const RELEASE_ENGINE_WS_URL: &str = "wss://api.vouchcompute.com/node/v1/connect";
 pub const RELEASE_VAULT_URL: &str = "https://enroll.vouchcompute.com";
 pub const RELEASE_WEB_URL: &str = "https://www.vouchcompute.com";
+/// The e2e test build's endpoints when the harness gave none (or a non-loopback one): a closed local port, so that build
+/// can never reach a real server (T-337).
+pub const E2E_UNSET_HTTP_URL: &str = "http://127.0.0.1:9";
+pub const E2E_UNSET_WS_URL: &str = "ws://127.0.0.1:9/node/v1/connect";
 
 impl Default for Config {
     fn default() -> Self {
@@ -48,6 +52,8 @@ impl Default for Config {
         let dev = cfg!(feature = "dev-trust");
         let (engine_ws_url, vault_url, web_url) = if dev {
             ("ws://127.0.0.1:8000/node/v1/connect", "http://127.0.0.1:8100", "http://127.0.0.1:3000")
+        } else if cfg!(feature = "e2e") {
+            (E2E_UNSET_WS_URL, E2E_UNSET_HTTP_URL, E2E_UNSET_HTTP_URL)
         } else {
             (RELEASE_ENGINE_WS_URL, RELEASE_VAULT_URL, RELEASE_WEB_URL)
         };
@@ -87,11 +93,40 @@ impl Config {
         if let Ok(v) = std::env::var("POOL_RUNNER_PATH") {
             c.runner_path = Some(v.into());
         }
+        #[cfg(feature = "e2e")]
+        {
+            let env = |k: &str| std::env::var(k).ok();
+            c.pinned_to_loopback(env("POOL_E2E_ENGINE_WS_URL"), env("POOL_E2E_VAULT_URL"), env("POOL_E2E_WEB_URL"))
+        }
+        #[cfg(not(feature = "e2e"))]
         if cfg!(feature = "dev-trust") {
             c
         } else {
             c.pinned_to_release()
         }
+    }
+
+    /// The e2e test build (T-337): the release rules, except that the endpoints are the local mock servers the harness
+    /// names (`POOL_E2E_*_URL`). Only `http`/`ws` URLs whose host is a loopback address are taken; anything else (and the
+    /// endpoints in `config.json`, and the `POOL_*_URL` dev overrides) becomes a closed local port. The build therefore
+    /// never talks to a real server, whatever its environment says.
+    pub fn pinned_to_loopback(mut self, engine_ws: Option<String>, vault: Option<String>, web: Option<String>) -> Self {
+        let pick = |v: Option<String>, schemes: [&str; 2], unset: &str| match v {
+            Some(v) if is_loopback_url(&v, schemes) => v,
+            Some(v) => {
+                tracing::warn!("e2e test build: endpoint {v} is not a loopback address; using {unset}");
+                unset.to_string()
+            }
+            None => unset.to_string(),
+        };
+        self.engine_ws_url = pick(engine_ws, ["ws", "wss"], E2E_UNSET_WS_URL);
+        self.vault_url = pick(vault, ["http", "https"], E2E_UNSET_HTTP_URL);
+        self.web_url = pick(web, ["http", "https"], E2E_UNSET_HTTP_URL);
+        self.dev = false;
+        self.bench_duration_override_s = None;
+        self.ort_pack_dir = None;
+        self.dev_trust_roots.clear();
+        self
     }
 
     /// Release builds talk only to the release hosts: endpoint values from `config.json` or `POOL_*_URL` are
@@ -121,6 +156,18 @@ impl Config {
         cfg!(feature = "dev-trust") && self.dev
     }
 
+    /// Plain `http`/`ws` (and the all-zero session binding) to a loopback host: dev builds in dev mode, and the e2e test
+    /// build (T-337), whose endpoints are all loopback ([`Config::pinned_to_loopback`]). Never a release build.
+    pub fn allow_loopback_plaintext(&self) -> bool {
+        self.allow_insecure_dev() || cfg!(feature = "e2e")
+    }
+
+    /// Benchmark workloads shorter than the release minimum: dev builds in dev mode, and the e2e test build, whose local
+    /// mock signs short workloads so a CPU benchmark fits in a CI run. Never a release build.
+    pub fn allow_short_benchmark(&self) -> bool {
+        self.allow_insecure_dev() || cfg!(feature = "e2e")
+    }
+
     /// Where to look for the ONNX Runtime pack. Windows: `None` when the GPU path is off (its pack is the DirectML
     /// build). macOS and Linux: always, because their pack is CPU-only.
     pub fn ort_pack_dir(&self) -> Option<PathBuf> {
@@ -146,6 +193,20 @@ impl Config {
         let name = if cfg!(windows) { "pool-runner.exe" } else { "pool-runner" };
         // Tauri bundles sidecars with the target-triple suffix stripped, next to the app binary.
         dir.join(name)
+    }
+}
+
+/// `scheme://host[:port]/...` with one of `schemes` and a loopback host (`127.0.0.1`, `[::1]`, `localhost`).
+pub fn is_loopback_url(v: &str, schemes: [&str; 2]) -> bool {
+    let Ok(u) = url::Url::parse(v) else { return false };
+    if !schemes.contains(&u.scheme()) || !u.username().is_empty() || u.password().is_some() {
+        return false;
+    }
+    match u.host() {
+        Some(url::Host::Ipv4(a)) => a.is_loopback(),
+        Some(url::Host::Ipv6(a)) => a.is_loopback(),
+        Some(url::Host::Domain(d)) => d.eq_ignore_ascii_case("localhost"),
+        None => false,
     }
 }
 
@@ -320,6 +381,38 @@ mod tests {
         assert_eq!(c.web_url, "https://www.vouchcompute.com");
         assert!(!c.dev && c.bench_duration_override_s.is_none() && c.dev_trust_roots.is_empty());
         assert!(!c.allow_insecure_dev());
+    }
+
+    /// The e2e test build's endpoint rule (T-337): loopback mock servers only; anything else is a closed local port.
+    #[test]
+    fn e2e_builds_take_loopback_endpoints_only() {
+        let planted = Config { dev: true, bench_duration_override_s: Some(5), dev_trust_roots: vec!["AAAA".into()], ..Config::default() };
+        let c = planted.clone().pinned_to_loopback(
+            Some("ws://127.0.0.1:41001/node/v1/connect".into()),
+            Some("http://localhost:41002".into()),
+            Some("http://[::1]:41003".into()),
+        );
+        assert_eq!(c.engine_ws_url, "ws://127.0.0.1:41001/node/v1/connect");
+        assert_eq!(c.vault_url, "http://localhost:41002");
+        assert_eq!(c.web_url, "http://[::1]:41003");
+        assert!(!c.dev && c.bench_duration_override_s.is_none() && c.dev_trust_roots.is_empty());
+        for bad in [
+            "https://enroll.vouchcompute.com",
+            "wss://api.vouchcompute.com/node/v1/connect",
+            "http://127.0.0.1.evil.example:8100",
+            "http://user@127.0.0.1:8100",
+            "http://10.0.0.5:8100",
+            "ftp://127.0.0.1/",
+            "not a url",
+        ] {
+            let c = planted.clone().pinned_to_loopback(Some(bad.into()), Some(bad.into()), Some(bad.into()));
+            let got = (c.engine_ws_url.as_str(), c.vault_url.as_str(), c.web_url.as_str());
+            assert_eq!(got, (E2E_UNSET_WS_URL, E2E_UNSET_HTTP_URL, E2E_UNSET_HTTP_URL), "{bad}");
+        }
+        // nothing given: closed local ports, never the release hosts
+        let c = planted.pinned_to_loopback(None, None, None);
+        assert_eq!(c.vault_url, E2E_UNSET_HTTP_URL);
+        assert!(is_loopback_url(E2E_UNSET_WS_URL, ["ws", "wss"]) && is_loopback_url(E2E_UNSET_HTTP_URL, ["http", "https"]));
     }
 
     #[test]

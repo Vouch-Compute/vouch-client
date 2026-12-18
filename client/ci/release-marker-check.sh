@@ -7,6 +7,8 @@
 #   * POOL_DEV_TRUST_ROOTS               the dev trust-root override (exists only in dev-trust builds)
 #   * VOUCH-DEV-REFERENCE-BACKEND        the dev reference model backend marker (pool-runner, dev-trust only)
 #   * VOUCH-BUILD-INFO dev-trust=yes     the embedded build info of a dev-trust build
+#   * VOUCH-E2E-BUILD, channel=e2e-test, POOL_E2E_TRUST_ROOTS
+#                                        the end-to-end test build (T-337: loopback endpoints, the mock's KeySet roots)
 # and the agent binaries (pool-core, pool-runner) must carry "VOUCH-BUILD-INFO dev-trust=no".
 # Directories are searched for executables and shared libraries; .deb packages and AppImages are unpacked first.
 # The release signing workflow runs this immediately before every signing step.
@@ -15,6 +17,7 @@ set -euo pipefail
 
 # the last two: the dev KeySet roots (private halves in client/dev-keys/), which 0.2.x shipped as its only roots (T-225)
 FORBIDDEN=("POOL_DEV_TRUST_ROOTS" "VOUCH-DEV-REFERENCE-BACKEND" "VOUCH-BUILD-INFO dev-trust=yes"
+  "VOUCH-E2E-BUILD" "channel=e2e-test" "POOL_E2E_TRUST_ROOTS"
   "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEJk1NUIMkiup7aDynS0iO3CSglPObQk0K3CvTohrHl7QNvSb41o39OW2/tW5BQpBiWzEgv2EHpR5oNdsC49pUzw=="
   "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEq9cjKKkk6peDs8Z6UoGLfk4UZ7dc7ImIVJysxraGLLDlmzgngb5b2h30rhT4YxLgFmGQSQg7TibNQTEwCRGTcA==")
 work="$(mktemp -d)"
@@ -52,7 +55,7 @@ done
 bad=0; agents=0
 for f in "${files[@]}"; do
   for m in "${FORBIDDEN[@]}"; do
-    if grep -a -q -F "$m" "$f"; then echo "REFUSED: $f contains \"$m\" (dev-trust build)"; bad=1; fi
+    if grep -a -q -F "$m" "$f"; then echo "REFUSED: $f contains \"$m\" (dev-trust or e2e test build)"; bad=1; fi
   done
   case "$(basename "$f")" in
     pool-core*|pool-runner*)

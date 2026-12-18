@@ -33,6 +33,23 @@ pub const DEV_PLACEHOLDER_ROOTS_B64: [&str; 2] = [
     "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEq9cjKKkk6peDs8Z6UoGLfk4UZ7dc7ImIVJysxraGLLDlmzgngb5b2h30rhT4YxLgFmGQSQg7TibNQTEwCRGTcA==",
 ];
 
+/// The end-to-end test build (feature `e2e`, T-337) trusts only the roots in this variable: the throwaway roots of the
+/// local mock servers (`client/e2e`). Without it that build trusts nothing. Release and dev-trust builds never read it,
+/// and the release marker check refuses any binary that contains its name.
+#[cfg(feature = "e2e")]
+pub const E2E_ROOTS_ENV: &str = "POOL_E2E_TRUST_ROOTS";
+
+#[cfg(feature = "e2e")]
+fn e2e_roots() -> Result<Vec<VerifyingKey>, Error> {
+    let v = std::env::var(E2E_ROOTS_ENV).unwrap_or_default();
+    let roots: Vec<VerifyingKey> =
+        v.split(',').map(str::trim).filter(|s| !s.is_empty()).map(|s| keys::parse_spki(&keys::b64_decode(s)?)).collect::<Result<_, _>>()?;
+    if roots.is_empty() {
+        return Err(Error::Malformed("e2e test build without POOL_E2E_TRUST_ROOTS"));
+    }
+    Ok(roots)
+}
+
 #[cfg(feature = "dev-trust")]
 fn env_roots() -> Option<Result<Vec<VerifyingKey>, Error>> {
     let v = std::env::var(DEV_ROOTS_ENV).ok()?;
@@ -43,7 +60,8 @@ fn env_roots() -> Option<Result<Vec<VerifyingKey>, Error>> {
 }
 
 /// The KeySet roots this build trusts: release builds the production roots only; dev builds the roots in
-/// [`DEV_ROOTS_ENV`], else the dev placeholder roots (the local dev stack signs its KeySet with those).
+/// [`DEV_ROOTS_ENV`], else the dev placeholder roots (the local dev stack signs its KeySet with those); the e2e test
+/// build only the roots in `POOL_E2E_TRUST_ROOTS`, never the production ones.
 pub fn trust_roots() -> Result<Vec<VerifyingKey>, Error> {
     #[cfg(feature = "dev-trust")]
     {
@@ -52,7 +70,9 @@ pub fn trust_roots() -> Result<Vec<VerifyingKey>, Error> {
         }
         DEV_PLACEHOLDER_ROOTS_B64.iter().map(|s| keys::parse_spki(&keys::b64_decode(s)?)).collect()
     }
-    #[cfg(not(feature = "dev-trust"))]
+    #[cfg(all(not(feature = "dev-trust"), feature = "e2e"))]
+    return e2e_roots();
+    #[cfg(all(not(feature = "dev-trust"), not(feature = "e2e")))]
     EMBEDDED_ROOTS_B64.iter().map(|s| keys::parse_spki(&keys::b64_decode(s)?)).collect()
 }
 

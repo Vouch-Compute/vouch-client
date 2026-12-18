@@ -386,10 +386,11 @@ impl LeaseEnvelope {
 pub const MIN_BENCHMARK_DURATION_S: u64 = 1200;
 /// What the decoder enforces. Release builds: 1200 s. Dev builds (`dev-trust`) also accept the shorter
 /// workloads a dev server signs with `VAULT_DEV_BENCHMARK_MIN_DURATION_S`; pool-core
-/// additionally refuses them unless the agent runs in dev mode.
-#[cfg(not(feature = "dev-trust"))]
+/// additionally refuses them unless the agent runs in dev mode. The e2e test build (T-337) accepts the short
+/// workloads its local mock signs, so a CPU benchmark fits in a CI run.
+#[cfg(not(any(feature = "dev-trust", feature = "e2e")))]
 pub const MIN_BENCHMARK_DURATION_FLOOR_S: u64 = MIN_BENCHMARK_DURATION_S;
-#[cfg(feature = "dev-trust")]
+#[cfg(any(feature = "dev-trust", feature = "e2e"))]
 pub const MIN_BENCHMARK_DURATION_FLOOR_S: u64 = 1;
 
 #[derive(Debug, Clone, PartialEq)]

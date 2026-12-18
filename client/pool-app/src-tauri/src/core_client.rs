@@ -10,15 +10,20 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
 /// The bundle identifier: dev builds use their own, so a dev build never shares a data dir with a
 /// release. Must match `pool_proto::BUNDLE_ID` of the agent built alongside (same dev/release channel).
-pub const BUNDLE_ID: &str = match crate::updater::CHANNEL {
-    crate::updater::Channel::Dev => "com.vouchcompute.app.dev",
-    crate::updater::Channel::Release => "com.vouchcompute.app",
+/// The e2e test build (T-337) pairs a non-release shell with an agent that keeps the release bundle id.
+pub const BUNDLE_ID: &str = if cfg!(app_e2e) {
+    "com.vouchcompute.app"
+} else {
+    match crate::updater::CHANNEL {
+        crate::updater::Channel::Dev => "com.vouchcompute.app.dev",
+        crate::updater::Channel::Release => "com.vouchcompute.app",
+    }
 };
 
 /// `<local data dir>/<bundle id>` (Windows `%LOCALAPPDATA%\com.vouchcompute.app`), mirroring pool-core: dev builds
 /// honour `POOL_DATA_DIR`, release builds ignore it.
 pub fn data_dir() -> PathBuf {
-    if crate::updater::CHANNEL == crate::updater::Channel::Dev {
+    if crate::updater::CHANNEL == crate::updater::Channel::Dev && !cfg!(app_e2e) {
         if let Some(d) = std::env::var_os("POOL_DATA_DIR").filter(|v| !v.is_empty()) {
             return d.into();
         }
