@@ -38,6 +38,17 @@ const removed = hero(snap({ connection: "not_signed_in" }, { device_removed: tru
 if (removed.key !== "signed_out" || removed.action !== "signin" || !removed.sub.includes("removed from your account") || !removed.sub.includes("new device"))
   fail(`removed device: got ${JSON.stringify(removed)}`);
 if (hero(snap({ connection: "not_signed_in" }, { device_removed: false })).sub.includes("removed")) fail("removed note shown without device_removed");
+// A signed-in computer that is not registered is never a dead end: "Registering..." only while a registration runs,
+// otherwise "Setup isn't finished" with a way back to the device step (the owner's 94179a7 test: a stopped
+// replace_not_confirmed showed "Registering..." with no button)
+const enrolling = hero(snap({ connection: "not_enrolled" }, { signin: { state: "enrolling" } }));
+if (enrolling.key !== "setup" || enrolling.title !== "Setting up this device" || enrolling.action !== null) fail(`enrolling hero: ${JSON.stringify(enrolling)}`);
+for (const si of [{ state: "blocked", code: "replace_not_confirmed", message: "x" }, { state: "error", message: "x" }, { state: "idle" },
+  { state: "choose_replace", candidates: [] }, { state: "consent_required" }, undefined]) {
+  const h = hero(snap({ connection: "not_enrolled" }, { signin: si }));
+  if (h.action !== "continue-setup" || h.title !== "Setup isn't finished") fail(`not_enrolled ${JSON.stringify(si)} is a dead end: ${JSON.stringify(h)}`);
+  if (si && (si.state === "blocked" || si.state === "error") && !h.sub.includes("stopped")) fail(`stopped registration not said: ${h.sub}`);
+}
 // an expired local pause is not "paused"
 if (hero(snap({}, { settings: { paused_until_ms: now - 1000 } })).key !== "idle") fail("expired pause still shown as paused");
 
