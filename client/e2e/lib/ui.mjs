@@ -51,9 +51,17 @@ export function message(s, key, vars) {
   }, { timeoutMs: 30_000, intervalMs: 300 });
 }
 
-/** Choose the window's language as a saved app setting, then reload, as "Settings > Language" does on the next start. */
+/** Wait until the page has finished its first full render with the agent's state (`<html data-ready="1">`, set once
+ * by app.js at start). Needed after anything that loads the page again: a start, a restart, a reload. */
+export function pageReady(s, what = "the window", timeoutMs = 90_000) {
+  return waitFor(`${what} to finish its first render`, () => s.exec(`return document.documentElement.dataset.ready === "1";`), { timeoutMs, intervalMs: 250 });
+}
+
+/** Choose the window's language as a saved app setting, then reload, as "Settings > Language" does on the next start.
+ * The old page is marked first, so its `data-ready` is never mistaken for the new page's. */
 export async function setLocale(s, code) {
-  await s.exec(`localStorage.setItem("vouch.locale", JSON.stringify(arguments[0])); location.reload();`, [code]);
+  await s.exec(`localStorage.setItem("vouch.locale", JSON.stringify(arguments[0])); document.documentElement.dataset.ready = "reloading"; location.reload();`, [code]);
+  await pageReady(s, `the window in ${code}`);
   await waitFor(`the window in ${code}`, async () => (await view(s).catch(() => ({}))).lang === code, { timeoutMs: 30_000 });
 }
 

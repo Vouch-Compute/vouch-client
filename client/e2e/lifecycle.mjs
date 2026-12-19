@@ -7,7 +7,7 @@
 import { existsSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { diskState, coreLog } from "./lib/platform.mjs";
-import { untilView, view, message, setLocale, agreeToWelcome } from "./lib/ui.mjs";
+import { untilView, view, message, setLocale, agreeToWelcome, pageReady } from "./lib/ui.mjs";
 import { assert, waitFor, sleep, log } from "./lib/util.mjs";
 
 const PREVIOUS_VERSION = "0.2.1";
@@ -25,6 +25,7 @@ async function open(ctx) {
       log(`starting the app; ours running: ${JSON.stringify(await ctx.p.processes())}`);
     },
   });
+  await pageReady(ctx.session, "the app's window");
   return ctx.session;
 }
 

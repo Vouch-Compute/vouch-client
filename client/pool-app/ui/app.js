@@ -1383,6 +1383,8 @@ let localeRetry = false;
     if (b && b.dev_build === false && !agentDev) { devBuild = false; if (badge) badge.remove(); }
   } catch (e) { /* keep the marker */ }
   render({ force: true });
+  // the first full render with the agent's state is on screen (read by the packaged-app tests after a start or reload)
+  document.documentElement.dataset.ready = "1";
   setInterval(() => {
     // the English messages are the fallback for every locale: if they did not arrive at start, keep asking
     if (!enMessages && !localeRetry) {

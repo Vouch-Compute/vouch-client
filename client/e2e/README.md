@@ -71,3 +71,9 @@ docker run --rm -v "<repo>:/src:ro" -v "<out>:/out" -v pool-cargo-registry:/usr/
 ```
 
 Results: `<out>/summary.md`, `results.json`, screenshots of every checked screen, the mock's log and final state.
+A failed step adds its screenshot, the page source (`<step>-failed-source.html`), the window's view
+(`<step>-failed-view.json`) and the process list.
+
+Waiting rules: every click waits (bounded) for its element to exist, be enabled and be laid out, and retries once the
+1.5 s redraw replaced it. After anything that loads the page again (a start, a restart, a language switch) the suite
+waits for `<html data-ready="1">`, which the app sets once its first full render with the agent's state is on screen.
