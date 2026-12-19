@@ -288,6 +288,12 @@ async fn register(State(s): State<Arc<S>>, h: HeaderMap, Json(b): Json<Value>) -
     if let Some(r) = s.scenario().refuse_enroll {
         return err(r.status, &r.code);
     }
+    // vault: `409 conflict` "Key already registered" (a key belongs to one device, removed or not)
+    let kid = keys::device_key_id(&key);
+    if s.devices.lock().unwrap().iter().any(|d| d.key.as_ref().is_some_and(|k| keys::device_key_id(k) == kid)) {
+        s.event("key_reused", json!({"device_key_id": kid}));
+        return err(409, "conflict");
+    }
     let (refuse_replace, replace_refusal) = { let sc = s.scenario(); (sc.refuse_replace, sc.replace_refusal) };
     if let Some(r) = &replaces {
         let mut devs = s.devices.lock().unwrap();

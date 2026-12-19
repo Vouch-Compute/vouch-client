@@ -4,7 +4,7 @@
 //
 // UI checks in English and Arabic (right to left, at 390 px where the driver can size the window) are made on the
 // screens the story passes through: onboarding, blocked registration, signed out after removal, uninstall confirm.
-import { existsSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { diskState, coreLog } from "./lib/platform.mjs";
 import { untilView, view, message, setLocale, agreeToWelcome } from "./lib/ui.mjs";
@@ -258,12 +258,13 @@ export async function lifecycle(ctx) {
       return x;
     });
     await mock.scenario({ refuse_enroll: null });
-    await S().click('[data-replace=""]');
+    // the reload back to English may not have drawn the step yet
+    await S().clickWhenReady('[data-replace=""]');
     const done = await T("onboarding.device.done.title");
     await untilView(S(), "registered after trying again", (v) => v.obTitle === done || (v.replaceChoices || []).length > 0, 90_000);
     const v = await view(S());
     if (v.obTitle !== done) {
-      await S().click('[data-replace=""]');
+      await S().clickWhenReady('[data-replace=""]');
       await untilView(S(), "registered", (x) => x.obTitle === done, 90_000);
     }
     deviceId = await waitFor("a new device id", () => { const id = currentDeviceId(ctx); return id && id !== old ? id : null; });
@@ -278,9 +279,14 @@ export async function lifecycle(ctx) {
     // signed in, no device, enroll_stop = replace_not_confirmed, setup "done" in the window's storage. The account has
     // an owner node and this computer's earlier device, removed by the uninstaller, on the same OS. This build must
     // register the computer on its own: no "is this a reinstall?" question, no blocked screen, nothing to click.
+    // the window's words, read while it is up (the same build after the restart)
+    const forbidden = await Promise.all(["onboarding.device.replace.title", "onboarding.device.blocked.title", "onboarding.device.error.title"].map((k) => T(k)));
+    const welcome = await T("onboarding.welcome.title");
+    const done = await T("onboarding.device.done.title");
     await closeApp(ctx);
     await p.killAll();
     const before = diskState(p);
+    const oldKeyId = before.device_key_id;
     assert(before && before.device_id === deviceId && before.refresh_token_sealed, "not signed in and registered before the step", before);
     await mock.setStatus(deviceId, "revoked");
     // nothing else of this OS that could be replaced: earlier steps' computers are removed too
@@ -290,6 +296,8 @@ export async function lifecycle(ctx) {
     const ownerNode = await mock.seed({ name: "Owner node", os: p.name, status: "active", owner_node: true });
     // a replacement attempt, if any, is refused the way vault refused the owner's
     await mock.scenario({ refuse_replace: true, replace_refusal: { status: 409, code: "conflict" } });
+    // the uninstall deleted the old key; the older build made a new one (vault refuses a key it already knows)
+    for (const f of ["device-key.sealed", "device-key.rotating.sealed"]) rmSync(join(p.dataDir, f), { force: true });
     writeFileSync(join(p.dataDir, "state.json"), JSON.stringify({
       ...before, device_id: null, device_key_id: null, trust_ceiling: null, removed_by_server: false, enroll_stop: "replace_not_confirmed",
     }, null, 2));
@@ -297,9 +305,7 @@ export async function lifecycle(ctx) {
 
     const t = Date.now();
     await restart(ctx);
-    const forbidden = await Promise.all(["onboarding.device.replace.title", "onboarding.device.blocked.title", "onboarding.device.error.title"].map((k) => T(k)));
     const shown = [];
-    const welcome = await T("onboarding.welcome.title");
     const newId = await waitFor("this computer registered without a click", async () => {
       const v = await view(S()).catch(() => null);
       if (v && forbidden.includes(v.obTitle)) shown.push({ title: v.obTitle, alerts: v.alerts, buttons: v.buttons });
@@ -314,13 +320,14 @@ export async function lifecycle(ctx) {
     assert(after(await mock.events("replace_refused"), t).length === 0, "the app tried to replace a device no one chose", await mock.events("replace_refused"));
     const st = diskState(p);
     assert(st.device_id === deviceId && st.enroll_stop == null, "the saved refusal is still on disk", st);
+    assert(st.device_key_id && st.device_key_id !== oldKeyId, "registered with the removed device's key", st);
+    assert(after(await mock.events("key_reused"), t).length === 0, "a key the server already knows was sent", await mock.events("key_reused"));
     assert(/older version saved a refused replacement/.test(coreLog(p)), "no log line for the cleared refusal");
     assert((await mock.device(ownerNode.device_id)).status === "active", "the owner node was changed");
     await waitFor("the new device's session", async () => after(await mock.events("hello_ok"), t).some((e) => e.device_id === deviceId), { timeoutMs: 120_000 });
     // setup stays done: the window ends on home (or on the "done" step on its way there), never on a question
-    const done = await T("onboarding.device.done.title");
     const v = await untilView(S(), "home or done", (x) => (!x.onboarding && x.hero) || x.obTitle === done, 60_000);
-    if (v.obTitle === done) await S().click('[data-go=""]');
+    if (v.obTitle === done) await S().clickWhenReady('[data-go=""]');
     await untilView(S(), "home", (x) => !x.onboarding && x.hero && x.hero !== "signed_out");
     await mock.scenario({ refuse_replace: false, replace_refusal: null });
   });
