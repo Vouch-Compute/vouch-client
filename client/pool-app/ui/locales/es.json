@@ -195,7 +195,9 @@
     "englishBinding": "Este texto de permiso se muestra en inglés. La versión en inglés es la vinculante.",
     "sentOnly": "Se envía solo al servicio de cuentas de Vouch Compute, nunca a la red de trabajos. Versión {version}.",
     "refuse": "No permitir",
-    "accept": "Permitir y continuar"
+    "accept": "Permitir y continuar",
+    "loadFailed": "No se pudo cargar el texto del permiso. Asegúrate de que el agente de Vouch Compute esté en ejecución y vuelve a intentarlo.",
+    "refusedNote": "Vouch Compute no puede registrar este equipo para trabajo pagado sin la comprobación de hardware. Esta comprobación garantiza que cada máquina física cuente como un solo dispositivo. No se recopiló ni se envió nada. Puedes cambiar de opinión cuando quieras en la app."
   },
   "estimate": {
     "title": "Tu estimación",
@@ -247,6 +249,15 @@
       "releasable": "Sale con el próximo pago semanal",
       "sent": "Pagado a tu cuenta de cobro",
       "clawedBack": "Revertido tras la revisión"
+    },
+    "alerts": {
+      "noPayoutAccount": "Añade una cuenta de cobro para recibir tus pagos en USD.",
+      "payoutAccountHold": "Tu cuenta de cobro cambió hace poco. Los pagos se reanudan tras la retención de seguridad de 72 horas.",
+      "kycRequired": "Necesitas verificar tu identidad antes de tu próximo pago.",
+      "region": "Los pagos no están disponibles en tu región.",
+      "reverify": "Confirma tu identidad mediante una breve comprobación con selfie antes de tu próximo pago.",
+      "recoveryHold": "Los pagos se pausan durante 7 días después de recuperar una cuenta.",
+      "other": "Hay algo que retiene tu próximo pago. Abre el panel web para ver los detalles."
     }
   },
   "payout": {
@@ -407,7 +418,11 @@
         "verify": "Verificar en la web",
         "manage": "Gestionar dispositivos",
         "reviewPermission": "Revisar el permiso de hardware",
-        "registerNew": "Registrar como dispositivo nuevo"
+        "registerNew": "Registrar como dispositivo nuevo",
+        "reasonHardwareInUse": "Este equipo ya está registrado en otra cuenta de Vouch Compute. Primero quítalo de esa cuenta (Dispositivos en la web, con la sesión iniciada en la otra cuenta) y vuelve a intentarlo aquí. Solo una cuenta puede usar un equipo.",
+        "reasonDeviceLimit": "Tu cuenta ha alcanzado su límite de dispositivos. Verifica tu identidad en la web o quita un dispositivo que ya no uses y vuelve a intentarlo.",
+        "reasonRefused": "Vouch Compute no puede registrar este equipo. Si crees que es un error, contacta con soporte.",
+        "reasonOther": "Vouch Compute no puede registrar este equipo en este momento. Vuelve a intentarlo más tarde o contacta con soporte si sigue pasando."
       },
       "enrolling": {
         "title": "Registrando este dispositivo…",
@@ -423,7 +438,10 @@
       "errors": {
         "signinExpired": "Tu sesión ha caducado. Vuelve a iniciar sesión.",
         "noAnswer": "El servidor de cuentas no respondió a tiempo. Comprueba tu conexión a internet y vuelve a intentarlo.",
-        "keyChanged": "La clave de este equipo cambió desde que se registró. Elige «Reintentar» para registrarlo de nuevo."
+        "keyChanged": "La clave de este equipo cambió desde que se registró. Elige «Reintentar» para registrarlo de nuevo.",
+        "signinCodeExpired": "El código de inicio de sesión caducó antes de aprobarse. Vuelve a empezar el inicio de sesión.",
+        "signinDeclined": "El inicio de sesión se rechazó en la web. Vuelve a iniciarlo para continuar.",
+        "other": "Algo salió mal. Vuelve a intentarlo o contacta con soporte si sigue pasando."
       },
       "ready": {
         "title": "Registrar este equipo",
@@ -581,7 +599,8 @@
       "hint": "Solo si iniciaste una recuperación de cuenta en la web y te pide un código de esta app.",
       "codeLabel": "Código de la web",
       "sign": "Firmar con este dispositivo",
-      "start": "Tengo un código de recuperación"
+      "start": "Tengo un código de recuperación",
+      "sent": "Listo. La recuperación espera 72 horas y los pagos quedan congelados durante 7 días después de completarse. Si no fuiste tú, cancélala en la web."
     },
     "repair": {
       "summary": "Avanzado: reparar la identidad del dispositivo",

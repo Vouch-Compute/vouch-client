@@ -195,7 +195,9 @@
     "englishBinding": "Teks izin ini ditampilkan dalam bahasa Inggris. Teks bahasa Inggris adalah versi yang mengikat.",
     "sentOnly": "Hanya dikirim ke layanan akun Vouch Compute, tidak pernah ke jaringan tugas. Versi {version}.",
     "refuse": "Jangan izinkan",
-    "accept": "Izinkan dan lanjutkan"
+    "accept": "Izinkan dan lanjutkan",
+    "loadFailed": "Teks izin tidak dapat dimuat. Pastikan agen Vouch Compute berjalan, lalu coba lagi.",
+    "refusedNote": "Vouch Compute tidak dapat mendaftarkan komputer ini untuk pekerjaan berbayar tanpa pemeriksaan perangkat keras. Pemeriksaan ini memastikan satu mesin fisik dihitung sebagai satu perangkat. Tidak ada yang dikumpulkan atau dikirim. Anda dapat berubah pikiran kapan saja di aplikasi."
   },
   "estimate": {
     "title": "Perkiraan Anda",
@@ -247,6 +249,15 @@
       "releasable": "Dikirim bersama pembayaran mingguan berikutnya",
       "sent": "Dibayarkan ke akun pembayaran Anda",
       "clawedBack": "Dibatalkan setelah peninjauan"
+    },
+    "alerts": {
+      "noPayoutAccount": "Tambahkan akun pembayaran untuk menerima pembayaran USD Anda.",
+      "payoutAccountHold": "Akun pembayaran Anda baru saja berubah. Pembayaran dilanjutkan setelah penahanan keamanan 72 jam.",
+      "kycRequired": "Verifikasi identitas diperlukan sebelum pembayaran Anda berikutnya.",
+      "region": "Pembayaran tidak tersedia di wilayah Anda.",
+      "reverify": "Harap konfirmasi identitas Anda dengan pemeriksaan swafoto singkat sebelum pembayaran berikutnya.",
+      "recoveryHold": "Pembayaran dijeda selama 7 hari setelah pemulihan akun.",
+      "other": "Ada yang menahan pembayaran Anda berikutnya. Buka dasbor web untuk detailnya."
     }
   },
   "payout": {
@@ -407,7 +418,11 @@
         "verify": "Verifikasi di web",
         "manage": "Kelola perangkat",
         "reviewPermission": "Tinjau izin perangkat keras",
-        "registerNew": "Daftarkan sebagai perangkat baru"
+        "registerNew": "Daftarkan sebagai perangkat baru",
+        "reasonHardwareInUse": "Komputer ini sudah terdaftar di akun Vouch Compute lain. Hapus dulu dari akun tersebut (Perangkat di web, saat masuk ke akun lain itu), lalu coba lagi di sini. Satu komputer hanya dapat digunakan oleh satu akun.",
+        "reasonDeviceLimit": "Akun Anda telah mencapai batas perangkat. Verifikasi identitas Anda di web, atau hapus perangkat yang tidak lagi Anda gunakan, lalu coba lagi.",
+        "reasonRefused": "Vouch Compute tidak dapat mendaftarkan komputer ini. Jika menurut Anda ini keliru, hubungi dukungan.",
+        "reasonOther": "Vouch Compute tidak dapat mendaftarkan komputer ini saat ini. Coba lagi nanti, atau hubungi dukungan jika terus terjadi."
       },
       "enrolling": {
         "title": "Mendaftarkan perangkat ini…",
@@ -423,7 +438,10 @@
       "errors": {
         "signinExpired": "Sesi masuk Anda telah berakhir. Masuk lagi.",
         "noAnswer": "Server akun tidak menjawab tepat waktu. Periksa koneksi internet Anda, lalu coba lagi.",
-        "keyChanged": "Kunci komputer ini berubah sejak didaftarkan. Pilih \"Coba lagi\" untuk mendaftarkannya kembali."
+        "keyChanged": "Kunci komputer ini berubah sejak didaftarkan. Pilih \"Coba lagi\" untuk mendaftarkannya kembali.",
+        "signinCodeExpired": "Kode masuk kedaluwarsa sebelum disetujui. Mulai proses masuk lagi.",
+        "signinDeclined": "Proses masuk ditolak di web. Mulai proses masuk lagi untuk melanjutkan.",
+        "other": "Terjadi kesalahan. Coba lagi, atau hubungi dukungan jika terus terjadi."
       },
       "ready": {
         "title": "Daftarkan komputer ini",
@@ -581,7 +599,8 @@
       "hint": "Hanya jika Anda memulai pemulihan akun di web dan diminta kode dari aplikasi ini.",
       "codeLabel": "Kode dari web",
       "sign": "Tanda tangani dengan perangkat ini",
-      "start": "Saya punya kode pemulihan"
+      "start": "Saya punya kode pemulihan",
+      "sent": "Selesai. Pemulihan menunggu 72 jam, dan pembayaran dibekukan selama 7 hari setelah selesai. Jika Anda tidak melakukan ini, batalkan di web."
     },
     "repair": {
       "summary": "Lanjutan: perbaiki identitas perangkat",

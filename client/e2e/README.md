@@ -40,6 +40,8 @@ The steps, in order (each builds on the one before):
 | reinstall-over-leftovers-device-active | the 0.2.1 uninstaller's leftovers: the reinstall reconnects the same device, no new registration |
 | reinstall-over-leftovers-device-removed | T-336: the server says the leftover device was removed: signed out with the note (en, ar), identity forgotten, models kept, no AuthFailed loop |
 | sign-in-again-blocked-then-registered | a refused registration (hardware in use) shows the blocked screen (en, ar); trying again registers |
+| reinstall-saved-refusal-registers-on-its-own | T-338, the owner's reinstall: an older build's saved refused replacement (signed in, no device, `enroll_stop = replace_not_confirmed`, setup done), an owner node and the uninstalled device revoked, replacements refused with 409 conflict: the start registers this computer as a new device with no question, refusal or click; the refusal is cleared on disk |
+| refused-replacement-registers-this-computer | T-338: the chosen earlier computer is refused by the server (409 conflict): registered as a new device at once, no blocked screen, nothing saved |
 | expired-sign-in | the device keeps working, the refused sign-in is dropped once, not retried in a loop |
 | uninstall-confirm-screen | Settings > Uninstall asks first (en, ar); cancel keeps the app |
 | uninstall-delete | program, data, registry, login item and processes gone; Windows: the device removed from the account |
@@ -69,3 +71,9 @@ docker run --rm -v "<repo>:/src:ro" -v "<out>:/out" -v pool-cargo-registry:/usr/
 ```
 
 Results: `<out>/summary.md`, `results.json`, screenshots of every checked screen, the mock's log and final state.
+A failed step adds its screenshot, the page source (`<step>-failed-source.html`), the window's view
+(`<step>-failed-view.json`) and the process list.
+
+Waiting rules: every click waits (bounded) for its element to exist, be enabled and be laid out, and retries once the
+1.5 s redraw replaced it. After anything that loads the page again (a start, a restart, a language switch) the suite
+waits for `<html data-ready="1">`, which the app sets once its first full render with the agent's state is on screen.

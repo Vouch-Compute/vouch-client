@@ -195,7 +195,9 @@
     "englishBinding": "This permission text is shown in English. The English text is the binding version.",
     "sentOnly": "Sent only to Vouch Compute's account service, never to the job network. Version {version}.",
     "refuse": "Don't allow",
-    "accept": "Allow and continue"
+    "accept": "Allow and continue",
+    "loadFailed": "The permission text couldn't be loaded. Make sure the Vouch Compute agent is running, then try again.",
+    "refusedNote": "Vouch Compute can't register this computer for paid work without the hardware check. It makes sure one physical machine counts as one device. Nothing was collected or sent. You can change your mind at any time in the app."
   },
   "estimate": {
     "title": "Your estimate",
@@ -247,6 +249,15 @@
       "releasable": "Goes out with the next weekly payout",
       "sent": "Paid to your payout account",
       "clawedBack": "Reversed after review"
+    },
+    "alerts": {
+      "noPayoutAccount": "Add a payout account to receive your USD payouts.",
+      "payoutAccountHold": "Your payout account changed recently. Payouts resume after the 72-hour safety hold.",
+      "kycRequired": "Identity verification is needed before your next payout.",
+      "region": "Payouts are not available in your region.",
+      "reverify": "Please confirm your identity with a quick selfie check before your next payout.",
+      "recoveryHold": "Payouts are paused for 7 days after an account recovery.",
+      "other": "Something is holding up your next payout. Open the dashboard on the web for details."
     }
   },
   "payout": {
@@ -407,7 +418,11 @@
         "verify": "Verify on the web",
         "manage": "Manage devices",
         "reviewPermission": "Review the hardware permission",
-        "registerNew": "Register as a new device"
+        "registerNew": "Register as a new device",
+        "reasonHardwareInUse": "This computer is already registered to another Vouch Compute account. Remove it from that account first (Devices on the web, signed in to the other account), then try again here. Only one account can use a computer.",
+        "reasonDeviceLimit": "Your account has reached its device limit. Verify your identity on the web, or remove a device you no longer use, then try again.",
+        "reasonRefused": "Vouch Compute can't register this computer. If you think this is a mistake, contact support.",
+        "reasonOther": "Vouch Compute can't register this computer right now. Try again later, or contact support if it keeps happening."
       },
       "enrolling": {
         "title": "Registering this device…",
@@ -423,7 +438,10 @@
       "errors": {
         "signinExpired": "Your sign-in has expired. Sign in again.",
         "noAnswer": "The account server did not answer in time. Check your internet connection and try again.",
-        "keyChanged": "This computer's key changed since it was registered. Choose Try again to register it again."
+        "keyChanged": "This computer's key changed since it was registered. Choose Try again to register it again.",
+        "signinCodeExpired": "The sign-in code expired before it was approved. Start the sign-in again.",
+        "signinDeclined": "The sign-in was declined on the web. Start the sign-in again to continue.",
+        "other": "Something went wrong. Try again, or contact support if it keeps happening."
       },
       "ready": {
         "title": "Register this computer",
@@ -581,7 +599,8 @@
       "hint": "Only if you started an account recovery on the web and it asks for a code from this app.",
       "codeLabel": "Code from the web",
       "sign": "Sign with this device",
-      "start": "I have a recovery code"
+      "start": "I have a recovery code",
+      "sent": "Done. The recovery waits 72 hours, and payouts stay frozen for 7 days after it completes. If this wasn't you, cancel it on the web."
     },
     "repair": {
       "summary": "Advanced: repair device identity",

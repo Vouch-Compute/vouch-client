@@ -240,3 +240,36 @@ async fn start_over_waits_for_a_registration_already_sent() {
     assert!(agent.state_snapshot().refresh_token_sealed.is_some(), "a registered computer keeps its sign-in");
     assert_eq!(v.registrations.load(Ordering::SeqCst), registrations + 1);
 }
+
+/// T-338, the owner's reinstall: an older version saved a refused replacement (`enroll_stop = replace_not_confirmed`,
+/// signed in, no device). The account has an owner node and this computer's own earlier device, removed by the
+/// uninstaller, on the same OS. The start must not show that refusal again: enrollment runs with a fresh device list
+/// (nothing to replace), and even a server that refuses every replacement leaves this computer registered.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_saved_refused_replacement_is_not_replayed_at_start() {
+    let data = tempfile::tempdir().unwrap();
+    let (v, url) = spawn_vault().await;
+    refused_0_1_0_install(data.path(), &url, &v).await;
+    let p = data.path().join("state.json");
+    let mut st: J = serde_json::from_slice(&std::fs::read(&p).unwrap()).unwrap();
+    st["enroll_stop"] = J::from("replace_not_confirmed");
+    std::fs::write(&p, serde_json::to_vec(&st).unwrap()).unwrap();
+    let os = pool_core::platform::os_name();
+    *v.listed.lock().unwrap() = vec![
+        serde_json::json!({"device_id": "1b0e8f0e-5c3a-4b52-9b8e-1f2a3b4c5d6e", "name": "Owner node", "os": os, "status": "active", "owner_node": true}),
+        serde_json::json!({"device_id": "2b0e8f0e-5c3a-4b52-9b8e-1f2a3b4c5d6e", "name": "RTX 4070 Ti", "os": os, "status": "revoked"}),
+    ];
+    *v.refuse_replace.lock().unwrap() = Some((409, "conflict".into()));
+    let registrations = v.registrations.load(Ordering::SeqCst);
+
+    let agent = new_agent(data.path(), &url);
+    assert_eq!(agent.state_snapshot().enroll_stop.as_deref(), Some("replace_not_confirmed"));
+    agent.resume_enrollment().await;
+    assert_eq!(agent.signin_state(), SignIn::Done, "no blocked screen, no question");
+    assert!(agent.device_id().is_some());
+    assert_eq!(v.registrations.load(Ordering::SeqCst), registrations + 1, "registered once");
+    assert!(v.registered.lock().unwrap().as_ref().unwrap().get("replaces_device_id").is_none(), "registered as a new device");
+    assert!(agent.state_snapshot().enroll_stop.is_none(), "the saved refusal is cleared");
+    let on_disk: J = serde_json::from_slice(&std::fs::read(&p).unwrap()).unwrap();
+    assert!(on_disk["enroll_stop"].is_null(), "{on_disk}");
+}

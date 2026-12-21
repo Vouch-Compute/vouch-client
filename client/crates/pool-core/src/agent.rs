@@ -51,9 +51,13 @@ pub enum SignIn {
     ChooseReplace { candidates: Vec<ReplaceCandidate> },
     Enrolling,
     Done,
-    /// Enrollment refused for a reason the user can act on (`code` is the server's error code).
+    /// Enrollment refused for a reason the user can act on (`code` is the server's error code). The app shows a
+    /// translated text chosen by `code` (a generic one for a code it does not know); `message` is English, for logs and
+    /// older apps, and is never shown (T-340).
     Blocked { code: String, message: String },
-    /// `code` names the errors the app translates (`signin_expired`, `no_answer`, `key_changed`); others show `message`.
+    /// `code` chooses the translated text the app shows (`signin_expired`, `signin_code_expired`, `signin_declined`,
+    /// `signin_failed`, `no_answer`, `key_changed`, `enrollment_failed`; a generic one otherwise). `message` is English,
+    /// for logs only, and is never shown (T-340).
     Error {
         message: String,
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -110,7 +114,6 @@ pub const ENROLL_STEP_TIMEOUT: Duration = Duration::from_secs(40);
 
 pub const NO_ANSWER: &str = "The account server did not answer in time. Check your internet connection and try again.";
 pub const KEY_CHANGED: &str = "This computer's key changed since it was registered. Choose Try again to register it again.";
-const REPLACE_NOT_CONFIRMED: &str = "Vouch Compute couldn't confirm that this is the same computer. Register it as a new device instead.";
 
 /// An enrollment step ran past [`ENROLL_STEP_TIMEOUT`].
 #[derive(Debug, Clone, Copy, PartialEq, thiserror::Error)]
@@ -121,6 +124,29 @@ struct NoAnswer;
 #[derive(Debug, Clone, Copy, PartialEq, thiserror::Error)]
 #[error("Your sign-in has expired. Sign in again.")]
 pub struct SignInExpired;
+
+/// The sign-in code from `signin.start` ran out before the user approved it on the web.
+#[derive(Debug, Clone, Copy, PartialEq, thiserror::Error)]
+#[error("the sign-in code expired, start again")]
+struct SignInCodeExpired;
+
+/// The user (or the account server) declined the sign-in on the web.
+#[derive(Debug, Clone, Copy, PartialEq, thiserror::Error)]
+#[error("sign-in was declined")]
+struct SignInDeclined;
+
+/// The sign-in state after a failed device-code sign-in. Every failure carries a code the app translates; the
+/// English message is for logs only (T-340).
+fn signin_failed(e: &anyhow::Error) -> SignIn {
+    let code = if e.downcast_ref::<SignInCodeExpired>().is_some() {
+        "signin_code_expired"
+    } else if e.downcast_ref::<SignInDeclined>().is_some() {
+        "signin_declined"
+    } else {
+        "signin_failed"
+    };
+    SignIn::error_code(code, &e.to_string())
+}
 
 /// The server's KeySet did not verify against the roots built into this app: no session is attempted.
 #[derive(Debug, thiserror::Error)]
@@ -163,7 +189,7 @@ pub fn vault_http_client(builder: reqwest::ClientBuilder) -> anyhow::Result<reqw
 
 /// The "Is this a reinstall?" candidates in a `GET /v1/devices` answer: own devices of this OS that are not removed and
 /// that the server could let this computer replace. An owner node (`owner_node: true`, registered by an admin) or a
-/// device marked `replaceable: false` is left out (vault refuses it with `replace_not_confirmed`).
+/// device marked `replaceable: false` is left out (vault would refuse to let this computer replace it).
 pub fn replace_candidates_from(v: &Value, os: &str) -> Vec<ReplaceCandidate> {
     v.get("data")
         .and_then(Value::as_array)
@@ -202,6 +228,17 @@ struct EnrollmentAttestation {
     nonce: [u8; 32],
     format: String,
     blob: Option<String>,
+}
+
+/// The enrollment stop older versions saved when the server refused a replacement (T-338: never saved or shown now).
+const REPLACE_NOT_CONFIRMED_STOP: &str = "replace_not_confirmed";
+
+/// A refused replacement that is not a refusal of this computer (T-338): `404` (the chosen device is gone or revoked) or
+/// `409` (its hardware does not match), without one of the refusal codes that apply to any registration
+/// (`hardware_in_use`, `device_limit`, `enrollment_refused`...). This computer then registers as a new device.
+pub fn replace_refused(e: &anyhow::Error) -> bool {
+    e.downcast_ref::<VaultError>()
+        .is_some_and(|v| (v.status == 404 || v.status == 409) && enrollment_refusal_message(&v.code).is_none())
 }
 
 /// Plain words for the server's enrollment refusals. Never more than the server says.
@@ -698,7 +735,7 @@ impl Agent {
                 loop {
                     tokio::time::sleep(Duration::from_secs(interval)).await;
                     if now_ms() > deadline {
-                        anyhow::bail!("the sign-in code expired, start again");
+                        return Err(SignInCodeExpired.into());
                     }
                     // a transient network error (the server restarting, a dropped connection) is not a failed sign-in:
                     // keep polling until the code expires
@@ -713,8 +750,8 @@ impl Agent {
                     match poll {
                         TokenPoll::Pending => {}
                         TokenPoll::SlowDown => interval += 5,
-                        TokenPoll::Denied => anyhow::bail!("sign-in was declined"),
-                        TokenPoll::Expired => anyhow::bail!("the sign-in code expired, start again"),
+                        TokenPoll::Denied => return Err(SignInDeclined.into()),
+                        TokenPoll::Expired => return Err(SignInCodeExpired.into()),
                         TokenPoll::Ok(t) => {
                             me.store_tokens(&t);
                             break;
@@ -732,7 +769,10 @@ impl Agent {
                     me.wake.notify_waiters();
                     me.continue_enrollment(None).await
                 }
-                Err(e) => me.set_signin(SignIn::Error { message: e.to_string(), code: None }),
+                Err(e) => {
+                    tracing::warn!("sign-in failed: {e:#}");
+                    me.set_signin(signin_failed(&e))
+                }
             }
         });
         Ok(st)
@@ -792,16 +832,30 @@ impl Agent {
         let (prepared, replaces) = match prepared {
             Ok(Ok(p)) => p,
             Ok(Err(candidates)) => return self.set_signin_if(my, SignIn::ChooseReplace { candidates }),
-            Err(e) => return self.enrollment_failed(my, &e, false),
+            Err(e) => return self.enrollment_failed(my, &e),
         };
         if *self.enroll_gen.borrow() != my {
             return; // cancelled after the last step: nothing was sent
         }
         // From here the request goes out and runs to its end (the HTTP client's own timeout), so a registration the
         // server made is always saved. "Start over" waits for it (`reset_signin`).
-        match self.submit_enrollment(prepared).await {
+        let result = match self.submit_enrollment(prepared).await {
+            // T-338: the server did not accept this computer as the chosen device (a revoked device, or one whose
+            // hardware does not match). It is still this user's computer, so it registers as a new device at once,
+            // without asking: the server still refuses a true duplicate with `hardware_in_use`. Once per attempt.
+            Err(e) if replaces.is_some() && replace_refused(&e) => {
+                tracing::info!("the server did not accept this computer as the chosen device ({e}): registering it as a new device");
+                match self.guarded(my, self.prepare_enrollment(None)).await {
+                    Ok(p) if *self.enroll_gen.borrow() == my => self.submit_enrollment(p).await,
+                    Ok(_) => return, // cancelled after the last step: nothing more was sent
+                    Err(e) => Err(e),
+                }
+            }
+            r => r,
+        };
+        match result {
             Ok(()) => self.set_signin_if(my, SignIn::Done),
-            Err(e) => self.enrollment_failed(my, &e, replaces.is_some()),
+            Err(e) => self.enrollment_failed(my, &e),
         }
     }
 
@@ -847,7 +901,7 @@ impl Agent {
     }
 
     /// The state an enrollment failure leaves, in plain words.
-    fn enrollment_failed(&self, my: u64, e: &anyhow::Error, replacing: bool) {
+    fn enrollment_failed(&self, my: u64, e: &anyhow::Error) {
         if e.downcast_ref::<EnrollCancelled>().is_some() || *self.enroll_gen.borrow() != my {
             return;
         }
@@ -861,12 +915,8 @@ impl Agent {
             Some(v) if enrollment_refusal_message(&v.code).is_some() => {
                 SignIn::Blocked { code: v.code.clone(), message: enrollment_refusal_message(&v.code).unwrap_or_default().into() }
             }
-            Some(v) if replacing && (v.status == 409 || v.status == 404) => SignIn::Blocked {
-                code: "replace_not_confirmed".into(),
-                message: REPLACE_NOT_CONFIRMED.into(),
-            },
             _ if e.downcast_ref::<NoAnswer>().is_some() => SignIn::error_code("no_answer", NO_ANSWER),
-            _ => SignIn::Error { message: e.to_string(), code: None },
+            _ => SignIn::error_code("enrollment_failed", &e.to_string()),
         };
         // a refusal is remembered, so the next start shows it instead of asking the server again on its own
         if let SignIn::Blocked { code, .. } = &s {
@@ -880,7 +930,9 @@ impl Agent {
     /// update over a 0.1.0 install whose enrollment the server refused before Macs could enroll).
     /// * nothing saved (an older version, or the app closed mid-way): enrollment runs again;
     /// * the user cancelled: nothing is sent, the app offers "Register this computer";
-    /// * the server refused: the refusal is shown again, with "Try again"; nothing is sent on its own.
+    /// * the server refused: the refusal is shown again, with "Try again"; nothing is sent on its own;
+    /// * a refused replacement saved by an older version (`replace_not_confirmed`, T-338): not a refusal of this
+    ///   computer, so it is cleared and enrollment runs again with a fresh list of devices.
     pub async fn resume_enrollment(&self) {
         let (signed_in, registered_before, stop) = {
             let st = self.state.lock().unwrap();
@@ -899,9 +951,14 @@ impl Agent {
                 self.continue_enrollment(None).await;
             }
             Some("cancelled") => {}
+            Some(REPLACE_NOT_CONFIRMED_STOP) => {
+                tracing::info!("an older version saved a refused replacement: enrolling this computer again");
+                self.set_enroll_stop(None);
+                self.continue_enrollment(None).await;
+            }
             Some(code) => self.set_signin(SignIn::Blocked {
                 code: code.into(),
-                message: enrollment_refusal_message(code).unwrap_or(if code == "replace_not_confirmed" { REPLACE_NOT_CONFIRMED } else { "" }).into(),
+                message: enrollment_refusal_message(code).unwrap_or("").into(),
             }),
         }
     }
@@ -1604,6 +1661,18 @@ mod tests {
         for bad in ["", "abc", &format!("{id}.AAAA"), &format!("not-a-uuid.{b64u}"), &b64u] {
             assert!(super::parse_recovery_code(bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn signin_failures_always_carry_a_code() {
+        // T-340: the app translates by code and never shows the English message
+        let code = |e: anyhow::Error| match super::signin_failed(&e) {
+            super::SignIn::Error { code: Some(c), .. } => c,
+            other => panic!("not a coded error: {other:?}"),
+        };
+        assert_eq!(code(super::SignInCodeExpired.into()), "signin_code_expired");
+        assert_eq!(code(super::SignInDeclined.into()), "signin_declined");
+        assert_eq!(code(anyhow::anyhow!("vault 500: boom")), "signin_failed");
     }
 
     #[test]

@@ -195,7 +195,9 @@
     "englishBinding": "此许可文本以英文显示。英文文本为具有约束力的版本。",
     "sentOnly": "仅发送至 Vouch Compute 的账户服务，绝不会发送至任务网络。版本 {version}。",
     "refuse": "不允许",
-    "accept": "允许并继续"
+    "accept": "允许并继续",
+    "loadFailed": "无法加载权限文本。请确认 Vouch Compute 代理程序正在运行，然后重试。",
+    "refusedNote": "没有硬件检查，Vouch Compute 无法注册这台电脑以进行有报酬的工作。该检查确保一台实体机器只算作一台设备。没有收集或发送任何内容。您可以随时在应用中改变主意。"
   },
   "estimate": {
     "title": "您的预估",
@@ -247,6 +249,15 @@
       "releasable": "将随下一次每周付款发出",
       "sent": "已支付至您的收款账户",
       "clawedBack": "经审核后已撤销"
+    },
+    "alerts": {
+      "noPayoutAccount": "请添加收款账户以接收您的 USD 付款。",
+      "payoutAccountHold": "您的收款账户最近有更改。72 小时安全暂缓期结束后将恢复付款。",
+      "kycRequired": "下次付款前需要完成身份验证。",
+      "region": "您所在的地区不支持付款。",
+      "reverify": "下次付款前，请通过快速自拍验证确认您的身份。",
+      "recoveryHold": "账户恢复后，付款将暂停 7 天。",
+      "other": "有情况导致您的下次付款被暂缓。请打开网页控制面板查看详情。"
     }
   },
   "payout": {
@@ -407,7 +418,11 @@
         "verify": "在网页上验证",
         "manage": "管理设备",
         "reviewPermission": "查看硬件许可",
-        "registerNew": "注册为新设备"
+        "registerNew": "注册为新设备",
+        "reasonHardwareInUse": "这台电脑已注册到另一个 Vouch Compute 账户。请先将它从该账户中移除（登录另一个账户后在网页上的“设备”中操作），然后在这里重试。一台电脑只能由一个账户使用。",
+        "reasonDeviceLimit": "您的账户已达到设备数量上限。请在网页上验证您的身份，或移除一台不再使用的设备，然后重试。",
+        "reasonRefused": "Vouch Compute 无法注册这台电脑。如果您认为这是错误，请联系支持团队。",
+        "reasonOther": "Vouch Compute 目前无法注册这台电脑。请稍后重试；如果问题持续出现，请联系支持团队。"
       },
       "enrolling": {
         "title": "正在注册此设备…",
@@ -423,7 +438,10 @@
       "errors": {
         "signinExpired": "您的登录已过期。请重新登录。",
         "noAnswer": "账户服务器未及时响应。请检查网络连接，然后重试。",
-        "keyChanged": "这台电脑的密钥在注册后已更改。请选择“重试”重新注册。"
+        "keyChanged": "这台电脑的密钥在注册后已更改。请选择“重试”重新注册。",
+        "signinCodeExpired": "登录码在获得批准前已过期。请重新开始登录。",
+        "signinDeclined": "登录已在网页上被拒绝。请重新开始登录以继续。",
+        "other": "出了点问题。请重试；如果问题持续出现，请联系支持团队。"
       },
       "ready": {
         "title": "注册这台电脑",
@@ -581,7 +599,8 @@
       "hint": "仅当您已在网页上发起账户恢复，且网页要求提供本应用中的代码时使用。",
       "codeLabel": "网页上的代码",
       "sign": "用此设备签名",
-      "start": "我有恢复代码"
+      "start": "我有恢复代码",
+      "sent": "已完成。恢复需等待 72 小时，完成后付款将冻结 7 天。如果不是您本人操作，请在网页上取消。"
     },
     "repair": {
       "summary": "高级：修复设备身份",

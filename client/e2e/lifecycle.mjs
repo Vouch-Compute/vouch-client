@@ -4,10 +4,10 @@
 //
 // UI checks in English and Arabic (right to left, at 390 px where the driver can size the window) are made on the
 // screens the story passes through: onboarding, blocked registration, signed out after removal, uninstall confirm.
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { diskState, coreLog } from "./lib/platform.mjs";
-import { untilView, view, message, setLocale, agreeToWelcome } from "./lib/ui.mjs";
+import { untilView, view, message, setLocale, agreeToWelcome, pageReady } from "./lib/ui.mjs";
 import { assert, waitFor, sleep, log } from "./lib/util.mjs";
 
 const PREVIOUS_VERSION = "0.2.1";
@@ -25,6 +25,7 @@ async function open(ctx) {
       log(`starting the app; ours running: ${JSON.stringify(await ctx.p.processes())}`);
     },
   });
+  await pageReady(ctx.session, "the app's window");
   return ctx.session;
 }
 
@@ -255,15 +256,19 @@ export async function lifecycle(ctx) {
     await bothLanguages(ctx, "blocked-hardware-in-use", async (code) => {
       const x = await untilView(S(), "blocked", (y) => y.lang === code && y.obTitle);
       assert(x.obTitle === (await T("onboarding.device.blocked.title")), `blocked title in ${code}: ${x.obTitle}`);
+      // T-340: the reason is this language's text for the code, never the agent's English message
+      const reason = (await T("onboarding.device.blocked.reasonHardwareInUse")).replace(/\s+/g, " ").trim();
+      assert(x.alerts.some((a) => a.includes(reason)), `blocked reason in ${code}`, x.alerts);
       return x;
     });
     await mock.scenario({ refuse_enroll: null });
-    await S().click('[data-replace=""]');
+    // the reload back to English may not have drawn the step yet
+    await S().clickWhenReady('[data-replace=""]');
     const done = await T("onboarding.device.done.title");
     await untilView(S(), "registered after trying again", (v) => v.obTitle === done || (v.replaceChoices || []).length > 0, 90_000);
     const v = await view(S());
     if (v.obTitle !== done) {
-      await S().click('[data-replace=""]');
+      await S().clickWhenReady('[data-replace=""]');
       await untilView(S(), "registered", (x) => x.obTitle === done, 90_000);
     }
     deviceId = await waitFor("a new device id", () => { const id = currentDeviceId(ctx); return id && id !== old ? id : null; });
@@ -272,33 +277,86 @@ export async function lifecycle(ctx) {
     await untilView(S(), "home", (x) => !x.onboarding && x.hero);
   });
 
-  await ctx.step("stopped-registration-is-not-a-dead-end", async () => {
-    // The owner's test of 94179a7: the window's storage said setup was done, the agent was signed in and not
-    // registered, and a replace attempt had been refused (enroll_stop = replace_not_confirmed). The app opened on
-    // "Setting up this device / Registering..." with no button: stuck. It must lead back to the device step instead.
+  await ctx.step("reinstall-saved-refusal-registers-on-its-own", async () => {
+    // T-338, the owner's reinstall on their own PC. An older build offered the owner node as "this computer", the
+    // server refused the replacement (409 conflict, "does not match this machine") and that build saved the refusal:
+    // signed in, no device, enroll_stop = replace_not_confirmed, setup "done" in the window's storage. The account has
+    // an owner node and this computer's earlier device, removed by the uninstaller, on the same OS. This build must
+    // register the computer on its own: no "is this a reinstall?" question, no blocked screen, nothing to click.
+    // the window's words, read while it is up (the same build after the restart)
+    const forbidden = await Promise.all(["onboarding.device.replace.title", "onboarding.device.blocked.title", "onboarding.device.error.title"].map((k) => T(k)));
+    const welcome = await T("onboarding.welcome.title");
+    const done = await T("onboarding.device.done.title");
+    await closeApp(ctx);
+    await p.killAll();
+    const before = diskState(p);
+    const oldKeyId = before.device_key_id;
+    assert(before && before.device_id === deviceId && before.refresh_token_sealed, "not signed in and registered before the step", before);
+    await mock.setStatus(deviceId, "revoked");
+    // nothing else of this OS that could be replaced: earlier steps' computers are removed too
+    for (const d of (await mock.state()).devices) {
+      if (d.os === p.name && d.status !== "revoked" && d.owner_node !== true && d.replaceable !== false) await mock.setStatus(d.device_id, "revoked");
+    }
+    const ownerNode = await mock.seed({ name: "Owner node", os: p.name, status: "active", owner_node: true });
+    // a replacement attempt, if any, is refused the way vault refused the owner's
+    await mock.scenario({ refuse_replace: true, replace_refusal: { status: 409, code: "conflict" } });
+    // the uninstall deleted the old key; the older build made a new one (vault refuses a key it already knows)
+    for (const f of ["device-key.sealed", "device-key.rotating.sealed"]) rmSync(join(p.dataDir, f), { force: true });
+    writeFileSync(join(p.dataDir, "state.json"), JSON.stringify({
+      ...before, device_id: null, device_key_id: null, trust_ceiling: null, removed_by_server: false, enroll_stop: "replace_not_confirmed",
+    }, null, 2));
+    assert(diskState(p).enroll_stop === "replace_not_confirmed" && !diskState(p).device_id, "the owner's state was not written", diskState(p));
+
+    const t = Date.now();
+    await restart(ctx);
+    const shown = [];
+    const newId = await waitFor("this computer registered without a click", async () => {
+      const v = await view(S()).catch(() => null);
+      if (v && forbidden.includes(v.obTitle)) shown.push({ title: v.obTitle, alerts: v.alerts, buttons: v.buttons });
+      if (v && v.obTitle === welcome) shown.push({ title: v.obTitle, note: "setup started over" });
+      const id = currentDeviceId(ctx);
+      return id && id !== deviceId ? id : null;
+    }, { timeoutMs: 120_000, intervalMs: 400 });
+    assert(shown.length === 0, "the window showed a choice, a refusal or an error on the way", shown);
+    deviceId = newId;
+    const regs = after(await mock.events("register"), t);
+    assert(regs.length === 1 && regs[0].replaces === null, "not exactly one registration as a new device", regs);
+    assert(after(await mock.events("replace_refused"), t).length === 0, "the app tried to replace a device no one chose", await mock.events("replace_refused"));
+    const st = diskState(p);
+    assert(st.device_id === deviceId && st.enroll_stop == null, "the saved refusal is still on disk", st);
+    assert(st.device_key_id && st.device_key_id !== oldKeyId, "registered with the removed device's key", st);
+    assert(after(await mock.events("key_reused"), t).length === 0, "a key the server already knows was sent", await mock.events("key_reused"));
+    assert(/older version saved a refused replacement/.test(coreLog(p)), "no log line for the cleared refusal");
+    assert((await mock.device(ownerNode.device_id)).status === "active", "the owner node was changed");
+    await waitFor("the new device's session", async () => after(await mock.events("hello_ok"), t).some((e) => e.device_id === deviceId), { timeoutMs: 120_000 });
+    // setup stays done: the window ends on home (or on the "done" step on its way there), never on a question
+    const v = await untilView(S(), "home or done", (x) => (!x.onboarding && x.hero) || x.obTitle === done, 60_000);
+    if (v.obTitle === done) await S().clickWhenReady('[data-go=""]');
+    await untilView(S(), "home", (x) => !x.onboarding && x.hero && x.hero !== "signed_out");
+    await mock.scenario({ refuse_replace: false, replace_refusal: null });
+  });
+
+  await ctx.step("refused-replacement-registers-this-computer", async () => {
+    // T-338: when a real earlier computer is offered and chosen, but the server refuses the replacement (409 conflict),
+    // this computer registers as a new device at once: no blocked screen, no "register as a new device" button.
     await mock.setStatus(deviceId, "revoked");
     await restart(ctx);
     await untilView(S(), "signed out after the removal", (v) => v.hero === "signed_out", 120_000);
     const earlier = await mock.seed({ name: "Earlier install", os: p.name, status: "active", replaceable: true });
-    await mock.scenario({ refuse_replace: true });
+    await mock.scenario({ refuse_replace: true, replace_refusal: { status: 409, code: "conflict" } });
+    const t = Date.now();
     await S().click('[data-go-onboard="signin"]');
     const r = await signInAndRegister(ctx, { choose: (c) => (c.some((x) => x.id === earlier.device_id) ? earlier.device_id : ""), stopOnBlocked: true });
-    assert(r.state === "blocked", `the refused replacement did not stop on the blocked screen: ${r.state}`);
-    const st = diskState(p);
-    assert(st.refresh_token_sealed && !st.device_id && st.enroll_stop === "replace_not_confirmed", "not the owner's state", st);
-    // the app is closed and opened again later: setup is "done" in the window's storage
-    await restart(ctx);
-    const blockedTitle = await T("onboarding.device.blocked.title");
-    const v = await untilView(S(), "a way forward after the stopped registration", (x) => x.obTitle || x.hero, 60_000);
-    assert(!(v.hero === "setup" && !v.buttons.some((b) => /continue|data-go|device/i.test(b) || b === "")),
-      `dead end: the window shows "${v.heroTitle} / ${v.heroSub}" with no way to continue`, v);
-    const step = await untilView(S(), "the device step with the reason", (x) => x.onboarding && x.obTitle === blockedTitle, 60_000);
-    assert(step.replaceChoices.some((c) => c.id === ""), "no 'register as a new device' button on the stopped step", step.buttons);
-    await mock.scenario({ refuse_replace: false });
-    await S().click('[data-replace=""]');
-    const done = await T("onboarding.device.done.title");
-    await untilView(S(), "registered as a new device", (x) => x.obTitle === done, 90_000);
-    deviceId = await waitFor("the new device id", () => currentDeviceId(ctx));
+    assert(r.state === "done", `the refused replacement did not end registered: ${r.state}`, r.view);
+    assert(r.choices && r.choices.some((c) => c.id === earlier.device_id), "the earlier computer was not offered", r.choices);
+    const refused = after(await mock.events("replace_refused"), t);
+    assert(refused.length === 1 && refused[0].device_id === earlier.device_id && refused[0].code === "conflict", "the replacement was not refused once", refused);
+    const regs = after(await mock.events("registered"), t);
+    assert(regs.length === 1 && regs[0].replaces === null, "not registered once as a new device", regs);
+    deviceId = await waitFor("the new device id", () => { const id = currentDeviceId(ctx); return id === regs[0].device_id ? id : null; });
+    assert(diskState(p).enroll_stop == null, "a refusal was saved", diskState(p));
+    assert((await mock.device(earlier.device_id)).status === "active", "the earlier computer was changed although the server refused");
+    await mock.scenario({ refuse_replace: false, replace_refusal: null });
     await S().click('[data-go=""]');
     await untilView(S(), "home", (x) => !x.onboarding && x.hero);
   });

@@ -11,13 +11,17 @@ const here = dirname(fileURLToPath(import.meta.url));
 export const BUNDLE_ID = "com.vouchcompute.app";
 export const PRODUCT = "Vouch Compute";
 
-const ps = async (script, timeoutMs) => {
-  const r = await run("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script], { timeoutMs });
+const ps = async (script, timeoutMs, env) => {
+  const r = await run("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script], { timeoutMs, env: env && { ...process.env, ...env } });
   return r;
 };
 
 class Windows {
   name = "windows";
+  /** The mock's endpoints (run.mjs sets them, Mock#appEnv). The uninstaller starts `pool-core uninstall-cleanup`, whose
+   * self_revoke goes to the account server; the e2e build takes that address only from its environment (a release
+   * build uses its pinned host), so the uninstaller gets the same environment as the app. */
+  env = null;
   installDir = join(process.env.LOCALAPPDATA || "", PRODUCT);
   dataDir = join(process.env.LOCALAPPDATA || "", BUNDLE_ID);
   roamingDir = join(process.env.APPDATA || "", BUNDLE_ID);
@@ -56,23 +60,26 @@ class Windows {
     return r.code;
   }
   /** The real uninstaller. `keep`: tick "Keep downloaded AI models and settings" in its window (no silent switch
-   * exists for it: a silent uninstall deletes everything). Returns the uninstaller's exit code. */
+   * exists for it: a silent uninstall deletes everything; see win/uninstall-gui.ps1). Returns the uninstaller's exit
+   * code (`keep`: the window driver's, 0 when the uninstaller ran to its end). */
   async uninstall({ keep }) {
     const un = join(this.installDir, "uninstall.exe");
     if (!existsSync(un)) throw new Error(`no uninstaller at ${un}`);
     let r;
     if (keep) {
-      r = await run("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", join(here, "..", "win", "uninstall-gui.ps1"), "-Uninstaller", un, "-Keep"], { timeoutMs: 300_000 });
+      r = await run("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", join(here, "..", "win", "uninstall-gui.ps1"), "-Uninstaller", un, "-Keep"],
+        { timeoutMs: 300_000, env: this.env && { ...process.env, ...this.env } });
       log(`uninstall (keep) gui driver: exit ${r.code}\n${r.stdout}${r.stderr}`);
       if (r.code !== 0) throw new Error(`uninstaller window could not be driven: ${r.stdout}${r.stderr}`);
     } else {
       // NSIS copies the uninstaller to a temp folder and returns at once; wait for its work to be done
-      r = await ps(`$p = Start-Process -FilePath '${un}' -ArgumentList '/S' -Wait -PassThru; exit $p.ExitCode`, 300_000);
+      r = await ps(`$p = Start-Process -FilePath '${un}' -ArgumentList '/S' -Wait -PassThru; exit $p.ExitCode`, 300_000, this.env);
     }
     await waitFor("the uninstaller to finish", async () => !(await this.installed()) && !existsSync(this.appExe), { timeoutMs: 180_000, intervalMs: 1000 });
-    // the copied uninstaller may still be running for a moment after the registry entry is gone
+    // the copied uninstaller (~nsuN.tmp\Un.exe, Un_A.exe or Au_.exe by NSIS version, run with _?=<install folder>)
+    // may still be running for a moment after the registry entry is gone: found by that argument, not by name
     await waitFor("the uninstaller process to exit", async () => {
-      const q = await ps(`@(Get-Process -Name 'Un_A','Au_' -ErrorAction SilentlyContinue).Count`);
+      const q = await ps(`@(Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -and $_.CommandLine.IndexOf('_?=${this.installDir}', [StringComparison]::OrdinalIgnoreCase) -ge 0 }).Count`);
       return q.stdout.trim() === "0";
     }, { timeoutMs: 60_000, intervalMs: 1000 });
     return r.code;

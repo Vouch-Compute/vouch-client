@@ -1,6 +1,8 @@
 // Rendered check per locale: the pure render functions of app.js run in every locale, and the output has no raw
 // message keys, no "undefined", "NaN", "null" or unfilled "{...}" placeholders, and the document gets lang and dir
 // (right-to-left for Arabic). Run: node pool-app/tests/i18n-render.test.js
+const fs = require("fs");
+const path = require("path");
 const { I18N, uiMessages, useLocale, loadSection } = require("./ui-loader.js");
 
 // a stand-in for the document, so use() can set lang and dir as it does in the window
@@ -112,6 +114,57 @@ for (const { code, dir } of I18N.LOCALES) {
   if ((code === "en") === signin.includes(I18N.t("legal.englishBinding"))) fail(`${code}: sign-in English-binding note`);
   if (/contributor-agreement|vouchcompute\.com/.test(I18N.t("onboarding.signin.terms"))) fail(`${code}: sign-in terms still carry a URL`);
 }
+// T-340: a blocked or failed state never shows English in another language. The inputs carry the agent's real English
+// messages (read from pool-core) and the server's, so showing `message` instead of the code's translation fails here,
+// and so does a code whose text was left in English.
+{
+  const core = path.join(__dirname, "..", "..", "crates", "pool-core", "src");
+  const rust = fs.readFileSync(path.join(core, "agent.rs"), "utf8") + fs.readFileSync(path.join(core, "hwids.rs"), "utf8");
+  const refusal = rust.slice(rust.indexOf("pub fn enrollment_refusal_message"));
+  const coreText = {};
+  for (const m of refusal.slice(0, refusal.indexOf("_ => return None")).matchAll(/"([a-z_]+)" => "([^"]+)"/g)) coreText[m[1]] = m[2];
+  for (const m of rust.matchAll(/pub const (NO_ANSWER|KEY_CHANGED|REFUSED_MESSAGE): &str = "([^"]+)"/g)) coreText[m[1]] = m[2];
+  coreText.consent_required = coreText.consent_refused = coreText.REFUSED_MESSAGE;
+  if (!coreText.device_limit || !coreText.hardware_in_use || !coreText.NO_ANSWER || !coreText.REFUSED_MESSAGE) fail("T-340: pool-core's English messages not found");
+  const serverText = { wallet_missing: "Add a payout account to receive your USD payouts.", kyc_required: "Identity verification is needed before your next payout.",
+    wallet_freeze: "Your payout wallet changed recently; payouts resume after the 72-hour safety hold.", geofence: "Payouts are not available in your region.",
+    reverify_required: "Please confirm your identity with a quick selfie check before your next payout.", recovery_freeze: "Payouts are paused for 7 days after an account recovery.",
+    new_blocker: "A reason this app has never seen." };
+  const ui = { busy: false, timedOut: false };
+  const blockedCodes = ["hardware_in_use", "device_limit", "enrollment_refused", "consent_required", "consent_refused", "hw_ids_required", "attestation_invalid", "replace_not_confirmed", "something_new"];
+  const errorCodes = [["signin_expired", "Your sign-in has expired. Sign in again."], ["signin_code_expired", "the sign-in code expired, start again"], ["signin_declined", "sign-in was declined"],
+    ["signin_failed", "vault 500: internal error"], ["no_answer", coreText.NO_ANSWER], ["key_changed", coreText.KEY_CHANGED], ["enrollment_failed", "error sending request for url"], [undefined, "connection refused"]];
+  const states = () => [
+    ...blockedCodes.map((code) => api.enrollStepHtml({ state: "blocked", code, message: coreText[code] || "The server refused this computer for a new reason." }, ui)),
+    ...errorCodes.map(([code, message]) => api.enrollStepHtml({ state: "error", code, message }, ui)),
+    api.enrollStepHtml({ state: "waiting_for_magic", message: "The agent says why in English." }, ui),
+    api.earningsHtml({ ...earnings, alerts: Object.entries(serverText).map(([code, message]) => ({ code, message })) }),
+    api.consentHtml({ text: "t", version: "v1", refused_message: coreText.REFUSED_MESSAGE }, "refused"),
+    api.consentHtml({ error: "The Vouch Compute agent is not running" }, null),
+  ];
+  const unesc = (h) => h.replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+  const english = [...Object.values(coreText), ...Object.values(serverText), "The agent says why in English.", "The server refused this computer for a new reason.",
+    "vault 500", "error sending request", "connection refused", "is not running", "sign-in was declined", "start again"];
+  const en = I18N.flatten(uiMessages("en"));
+  for (const { code } of I18N.LOCALES) {
+    if (code === "en") continue;
+    useLocale(code);
+    const own = I18N.flatten(uiMessages(code));
+    // every English UI sentence this locale translates must not appear either (the text came from the wrong locale)
+    const enOnly = Object.entries(en).filter(([k, v]) => v.length >= 20 && own[k] !== v && !/[{<]/.test(v)).map(([, v]) => v);
+    const shown = states().map(unesc);
+    shown.forEach((h, i) => {
+      const leak = english.find((w) => h.includes(w)) || enOnly.find((w) => h.includes(w));
+      if (leak) fail(`${code}: blocked/error state ${i} shows English: "${leak.slice(0, 70)}"`);
+    });
+  }
+  useLocale("en");
+  const enShown = states().join("\n");
+  for (const w of ["reached its device limit", "already registered to another", "without the hardware check", "Add a payout account", "holding up your next payout", "Something went wrong"]) {
+    if (!enShown.includes(w)) fail(`T-340: English state text missing: ${w}`);
+  }
+}
+
 if (I18N.dir() !== I18N.info(I18N.locale()).dir) fail("dir()");
 useLocale("ar");
 if (document.documentElement.dir !== "rtl" || I18N.dir() !== "rtl") fail("ar is right-to-left");

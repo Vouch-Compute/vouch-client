@@ -21,6 +21,7 @@ import { Mock } from "./lib/mock.mjs";
 import { TauriDriver } from "./lib/webdriver.mjs";
 import { log } from "./lib/util.mjs";
 import { lifecycle } from "./lifecycle.mjs";
+import { view } from "./lib/ui.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const { values: a } = parseArgs({
@@ -43,6 +44,7 @@ const p = platform();
 await assertDisposable(p);
 
 const mock = await Mock.start(resolve(a.mock), join(out, "mock.log"));
+p.env = mock.appEnv();
 const driver = await TauriDriver.start({
   tauriDriver: resolve(a["tauri-driver"]),
   nativeDriver: a["native-driver"] ? resolve(a["native-driver"]) : undefined,
@@ -76,6 +78,8 @@ const ctx = {
       results.push({ name, status: "fail", seconds: Math.round((Date.now() - t0) / 1000), error: String(e.stack || e) });
       log(`FAIL ${name}: ${e.message}`);
       try { await ctx.shot(`${name}-failed`); } catch { /* no window */ }
+      try { if (ctx.session) writeFileSync(join(out, `${name}-failed-source.html`), String(await ctx.session.source())); } catch (d) { log(`no page source: ${d.message}`); }
+      try { if (ctx.session) writeFileSync(join(out, `${name}-failed-view.json`), JSON.stringify(await view(ctx.session), null, 1)); } catch { /* no window */ }
       try { writeFileSync(join(out, `${name}-failed-processes.txt`), await p.diagnostics()); } catch (d) { log(`no diagnostics: ${d.message}`); }
     }
   },

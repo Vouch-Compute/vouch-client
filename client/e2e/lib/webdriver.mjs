@@ -110,15 +110,32 @@ export class Session {
     const v = await this.d.req("POST", this.p("/element"), { using: "css selector", value: css });
     return v[ELEMENT] || Object.values(v)[0];
   }
-  async click(css) {
-    const el = await this.find(css);
-    await this.d.req("POST", this.p(`/element/${el}/click`), {});
+  /** The element `css` once it exists, is enabled and is laid out (not inside something hidden); bounded by `timeoutMs`. */
+  async findWhenReady(css, timeoutMs = 30_000) {
+    await waitFor(`${css} to be ready`, () => this.exec(
+      `const e = document.querySelector(arguments[0]); return !!e && !e.disabled && e.getClientRects().length > 0;`, [css]),
+    { timeoutMs, intervalMs: 200 });
+    return this.find(css);
   }
-  /** Click once `css` exists and is enabled. */
-  async clickWhenReady(css, timeoutMs = 60_000) {
-    await waitFor(`${css} to be clickable`, () => this.exec(`const e = document.querySelector(arguments[0]); return !!e && !e.disabled;`, [css]), { timeoutMs });
-    await this.click(css);
+  /** Click `css` once it is ready. The window redraws from the agent's state every 1.5 s, so an element found just
+   * before a redraw can be replaced before the click lands: that click is tried again with the new element. */
+  async click(css, timeoutMs = 30_000) {
+    const end = Date.now() + timeoutMs;
+    for (;;) {
+      const el = await this.findWhenReady(css, Math.max(1000, end - Date.now()));
+      try {
+        await this.d.req("POST", this.p(`/element/${el}/click`), {});
+        return;
+      } catch (e) {
+        if (Date.now() > end || !/stale element|no such element|not interactable|click intercepted/i.test(e.message)) throw e;
+        await sleep(250);
+      }
+    }
   }
+  /** Same as `click`, with a longer default wait (a step the agent may take a while to reach). */
+  clickWhenReady(css, timeoutMs = 60_000) { return this.click(css, timeoutMs); }
+  /** The page's HTML as it is now (saved with a failed step). */
+  source() { return this.d.req("GET", this.p("/source")); }
   setSize(width, height) { return this.d.req("POST", this.p("/window/rect"), { width, height }); }
   screenshot() { return this.d.req("GET", this.p("/screenshot")); }
   async close() {

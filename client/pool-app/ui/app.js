@@ -271,7 +271,7 @@ function signinTermsHtml() {
 
 function consentHtml(c, decision) {
   if (!c || c.loading) return `<div class="row"><div class="spinner"></div><span class="muted">${tx("common.loading")}</span></div>`;
-  if (c.error) return `<div class="note note-danger">${icon("alert")}<span>${esc(c.error)}</span></div>`;
+  if (c.error) return `<div class="note note-danger" role="alert">${icon("alert")}<span>${tx("consent.loadFailed")}</span></div>`;
   const refused = decision === "refused";
   return `
     <p class="eyebrow">${tx("onboarding.stepPermission", { current: 3, total: 3 })}</p>
@@ -282,7 +282,7 @@ function consentHtml(c, decision) {
       <p class="consent-text">${esc(c.text)}</p>
     </div>
     <p class="muted small">${tx("consent.sentOnly", { version: c.version })}</p>
-    ${refused ? `<div class="note note-warn" role="alert">${icon("alert")}<span>${esc(c.refused_message)}</span></div>` : ""}
+    ${refused ? `<div class="note note-warn" role="alert">${icon("alert")}<span>${tx("consent.refusedNote")}</span></div>` : ""}
     ${legalAcceptHtml()}
     <div class="ob-actions"><button type="button" class="btn" data-go="signin">${tx("common.back")}</button><span class="spacer"></span>
       <button type="button" class="btn" id="consent-refuse">${tx("consent.refuse")}</button>
@@ -348,9 +348,13 @@ function earningsHtml(e) {
       <dl class="kv-list">${LABELS.map(([k, l, hint]) => `<div><dt>${tx(l)}<span class="muted small">${tx(hint)}</span></dt><dd>${usd(tot[k])}</dd></div>`).join("")}</dl>
     </details>
     ${p && p.active ? `<div class="note note-info">${icon("hourglass")}<span>${p.ends_on ? tx("earnings.probationUntil", { days: n0(p.escrow_days), date: day(p.ends_on) }) : tx("earnings.probation", { days: n0(p.escrow_days) })}</span></div>` : ""}
-    ${((e && e.alerts) || []).map((a) => `<div class="note note-warn">${icon("alert")}<span>${esc(a && a.message)}</span></div>`).join("")}
+    ${((e && e.alerts) || []).map((a) => `<div class="note note-warn">${icon("alert")}<span>${tx(PAYOUT_ALERTS[a && a.code] || "earnings.alerts.other")}</span></div>`).join("")}
     <p class="fine">${rich("earnings.footer", { amount: usd(e && e.this_week_verified_usd), date: day(e && e.as_of) }, { b: TAG_B, link: linkTag("dashboard") })}</p>`;
 }
+
+// T-340: the server's payout blockers by code. Its English message is never shown; an unknown code gets a general text.
+const PAYOUT_ALERTS = { wallet_missing: "earnings.alerts.noPayoutAccount", wallet_freeze: "earnings.alerts.payoutAccountHold", kyc_required: "earnings.alerts.kycRequired",
+  geofence: "earnings.alerts.region", reverify_required: "earnings.alerts.reverify", recovery_freeze: "earnings.alerts.recoveryHold" };
 
 // The payout account as the agent reports it (display only; it is set up and changed on the web).
 function walletHtml(list) {
@@ -435,10 +439,18 @@ function stepsHtml(current) {
 // of its own enroll call ({ busy, timedOut }). The spinner shows only while an enroll call runs and is within its time
 // limit. "Back to sign-in" and "Start over" are always there and safe mid-call (the app cancels and ignores the late
 // result). A state this app doesn't know is an error with the agent's words, never a spinner.
-// The agent's errors with a code are translated; others keep the agent's English words.
-const ENROLL_ERRORS = { signin_expired: "onboarding.device.errors.signinExpired", no_answer: "onboarding.device.errors.noAnswer", key_changed: "onboarding.device.errors.keyChanged" };
+// T-340: errors and refusals are shown by their code, always translated. The agent's `message` (English, from the
+// agent or the server) is never shown; a code this app doesn't know gets a general translated text.
+const ENROLL_ERRORS = { signin_expired: "onboarding.device.errors.signinExpired", signin_code_expired: "onboarding.device.errors.signinCodeExpired",
+  signin_declined: "onboarding.device.errors.signinDeclined", no_answer: "onboarding.device.errors.noAnswer", key_changed: "onboarding.device.errors.keyChanged" };
 function enrollErrorText(si) {
-  return si && ENROLL_ERRORS[si.code] ? tx(ENROLL_ERRORS[si.code]) : esc(si && si.message);
+  return tx(ENROLL_ERRORS[si && si.code] || "onboarding.device.errors.other");
+}
+const ENROLL_REFUSALS = { hardware_in_use: "onboarding.device.blocked.reasonHardwareInUse", device_limit: "onboarding.device.blocked.reasonDeviceLimit",
+  enrollment_refused: "onboarding.device.blocked.reasonRefused", consent_required: "consent.refusedNote", consent_refused: "consent.refusedNote",
+  hw_ids_required: "onboarding.device.blocked.reasonHwIds", attestation_invalid: "onboarding.device.blocked.reasonAttestation" };
+function enrollRefusalText(si) {
+  return tx(ENROLL_REFUSALS[si && si.code] || "onboarding.device.blocked.reasonOther");
 }
 function enrollStepHtml(si, ui) {
   const st = si && si.state;
@@ -465,17 +477,14 @@ function enrollStepHtml(si, ui) {
       : si.code === "consent_refused" || si.code === "consent_required" ? `<button type="button" class="btn btn-primary" data-go="consent">${tx("onboarding.device.blocked.reviewPermission")}</button>`
       : si.code === "replace_not_confirmed" ? `<button type="button" class="btn btn-primary" data-replace="">${tx("onboarding.device.blocked.registerNew")}</button>` : "";
     const again = si.code === "consent_refused" || si.code === "consent_required" || si.code === "replace_not_confirmed" ? "" : retry;
-    // reasons with a translation; others show the agent's English text
-    const reason = si.code === "hw_ids_required" ? tx("onboarding.device.blocked.reasonHwIds")
-      : si.code === "attestation_invalid" ? tx("onboarding.device.blocked.reasonAttestation") : esc(si.message);
-    return `${head("onboarding.device.blocked.title")}<div class="note note-warn" role="alert">${icon("alert")}<span>${reason}</span></div>${nav(fix + again)}`;
+    return `${head("onboarding.device.blocked.title")}<div class="note note-warn" role="alert">${icon("alert")}<span>${enrollRefusalText(si)}</span></div>${nav(fix + again)}`;
   }
   if (st === "error") return failed(enrollErrorText(si));
   if (!st || st === "idle" || st === "done") {
     return `${head("onboarding.device.ready.title")}<p class="lede">${tx("onboarding.device.ready.lede")}</p>
       ${nav(`<button type="button" class="btn btn-primary" data-replace="">${tx("onboarding.device.ready.button")}</button>`)}`;
   }
-  return failed(si.message ? esc(si.message) : tx("onboarding.device.unknownState", { state: String(st) }));
+  return failed(tx("onboarding.device.unknownState", { state: String(st) }));
 }
 
 // ------------------------------------------------------------------ account notices (node protocol 1.2.0)
@@ -679,7 +688,7 @@ let walletCache = null;
 let deviceCache = null;
 let consentCache = null;
 let recoverOpen = false;
-let recoverMsg = null;
+let recoverSent = false;
 let updateState = null;
 let booted = false;
 const inflight = new Set();
@@ -1150,7 +1159,7 @@ function renderSettings() {
         <span class="spacer"></span>${snap.signed_in && !snap.device_id ? `<button type="button" class="btn btn-ghost" id="enroll-reset">${tx("onboarding.device.startOver")}</button>` : ""}${snap.signed_in ? `<button type="button" class="btn btn-ghost" id="signout">${icon("logout")}${tx("settings.account.signOut")}</button>` : `<button type="button" class="btn btn-primary" data-go-onboard="signin">${icon("user")}${tx("common.signIn")}</button>`}</div>
       <div class="sub-block"><h3>${tx("settings.recover.title")}</h3>
         <p class="muted small">${tx("settings.recover.hint")}</p>
-        ${recoverMsg !== null ? `<div class="note note-info">${icon("info")}<span>${esc(recoverMsg)}</span></div>`
+        ${recoverSent ? `<div class="note note-info">${icon("info")}<span>${tx("settings.recover.sent")}</span></div>`
           : recoverOpen ? `<div class="field"><label for="recover-code">${tx("settings.recover.codeLabel")}</label><input id="recover-code" data-keep autocomplete="off" spellcheck="false" dir="ltr"/></div>
             <div class="row"><button type="button" class="btn btn-primary" id="recover-send">${icon("key")}${tx("settings.recover.sign")}</button></div>`
           : `<button type="button" class="btn" id="recover-start">${tx("settings.recover.start")}</button>`}</div>
@@ -1286,7 +1295,7 @@ document.addEventListener("click", async (e) => {
       case "recover-send": {
         const code = document.getElementById("recover-code").value;
         const r = await core("recovery.prove", { code });
-        recoverMsg = String((r && r.message) ?? "");
+        recoverSent = !!(r && r.sent);
         return render({ force: true });
       }
       case "repair-identity": await core("identity.repair"); announce(t("toast.repaired")); toast(t("toast.repaired")); return refresh();
@@ -1383,6 +1392,8 @@ let localeRetry = false;
     if (b && b.dev_build === false && !agentDev) { devBuild = false; if (badge) badge.remove(); }
   } catch (e) { /* keep the marker */ }
   render({ force: true });
+  // the first full render with the agent's state is on screen (read by the packaged-app tests after a start or reload)
+  document.documentElement.dataset.ready = "1";
   setInterval(() => {
     // the English messages are the fallback for every locale: if they did not arrive at start, keep asking
     if (!enMessages && !localeRetry) {
@@ -1439,7 +1450,7 @@ function demoInvoke(cmd, args) {
   if (m === "resume") { settings.paused_until_ms = null; conf.state = "earning"; return R(settings); }
   if (m === "reconnect" || m === "device.control" || m === "identity.repair") return R({});
   if (m === "benchmark.now") { settings.benchmark_now = !!args.params.enabled; return R(settings); }
-  if (m === "recovery.prove") return R({ message: "This device signed the recovery. Finish it on the web." });
+  if (m === "recovery.prove") return R({ sent: true, message: "This device signed the recovery. Finish it on the web." });
   if (m === "device") {
     if (conf.state === "signedout" || conf.state === "offline") return Promise.reject("device not enrolled");
     return R({ device_id: "7d0c3c9e-1b2a-4f5e-9c8d-0a1b2c3d4e5f", name: p.get("name") || "Gaming PC", connection: "online", activity: conf.state === "earning" ? "working" : conf.state === "paused" ? "paused" : "idle",
