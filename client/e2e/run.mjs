@@ -44,6 +44,7 @@ const p = platform();
 await assertDisposable(p);
 
 const mock = await Mock.start(resolve(a.mock), join(out, "mock.log"));
+p.env = mock.appEnv();
 const driver = await TauriDriver.start({
   tauriDriver: resolve(a["tauri-driver"]),
   nativeDriver: a["native-driver"] ? resolve(a["native-driver"]) : undefined,
