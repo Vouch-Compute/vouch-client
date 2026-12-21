@@ -20,7 +20,9 @@ testkit = []
 prost.workspace = true
 ciborium.workspace = true
 p256.workspace = true
-sha2.workspace = true
+# 0.11 hashes with the Armv8 SHA-2 instructions on Apple silicon (about 5x faster than 0.10 there); pool-core
+# stays on the workspace 0.10 because the TPM attestation code (rsa 0.9) needs digest 0.10.
+sha2 = "0.11"
 base64.workspace = true
 thiserror.workspace = true
 rand_core.workspace = true
