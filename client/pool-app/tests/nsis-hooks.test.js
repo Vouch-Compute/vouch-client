@@ -171,7 +171,7 @@ ok(cliVersion === "2.12.5", `@tauri-apps/cli is ${cliVersion}: compare windows/E
     const APPROVED = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run";
     const regSet = (key, type, data) => spawnSync("reg", ["add", key, "/v", product, "/t", type, "/d", data, "/f"], { encoding: "utf8" }).status === 0;
     const regHas = (key) => spawnSync("reg", ["query", key, "/v", product], { encoding: "utf8" }).status === 0;
-    cleanups.push(() => { for (const d of [local, roaming]) fs.rmSync(d, { recursive: true, force: true }); for (const k of [RUN, APPROVED]) spawnSync("reg", ["delete", k, "/v", product, "/f"]); });
+    cleanups.push(() => { for (const d of [local, roaming]) fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); for (const k of [RUN, APPROVED]) spawnSync("reg", ["delete", k, "/v", product, "/f"]); });
     const withRecorder = (d) => fs.writeFileSync(path.join(d, "pool-core.exe"), recorder);
     const settle = () => new Promise((r) => setTimeout(r, 500));
     // a dev build of the real pool-core, pointed at the harness's own bundle id and data folder (POOL_UNINSTALL_BUNDLE_ID
@@ -347,9 +347,11 @@ ok(cliVersion === "2.12.5", `@tauri-apps/cli is ${cliVersion}: compare windows/E
       ok(labels("deleteData").includes(step), `reinstall step label: ${JSON.stringify(step)}`);
     }
   } finally {
-    for (const f of cleanups) { try { f(); } catch { /* best effort */ } }
+    // stand-ins first: a program's file stays locked for a moment after it is stopped, and the data folder cleanup
+    // below would otherwise leave the case-7 stand-in behind in %LOCALAPPDATA%
     for (const p of started) { try { process.kill(p.pid); } catch { /* already stopped */ } }
     await new Promise((r) => setTimeout(r, 500));
+    for (const f of cleanups) { try { f(); } catch { /* best effort */ } }
     fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }
   done();

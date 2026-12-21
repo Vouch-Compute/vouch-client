@@ -317,36 +317,41 @@ impl DataChoice {
 /// the uninstall happens here, with [`remove_path`]. Always removes the job sandbox's OS profile (and, when the models
 /// stay, the sandbox's read access to them). Returns lines for the uninstaller's log.
 pub async fn cleanup(choice: DataChoice, remove_backends: bool) -> Vec<String> {
+    // every line carries the time since the start, so a slow uninstall shows which step took the time
+    let t0 = std::time::Instant::now();
     let mut log = Vec::new();
+    let note = |log: &mut Vec<String>, line: String| log.push(format!("[{:.1} s] {line}", t0.elapsed().as_secs_f64()));
     let data_dir = config::default_data_dir();
     if choice != DataChoice::Leave {
         let cfg = Config::load(&data_dir);
         let (revoke, keys) = forget_device(&data_dir, &cfg).await;
-        log.push(revoke.message());
-        log.push(format!("removed {keys} device key(s)"));
+        note(&mut log, revoke.message());
+        note(&mut log, format!("removed {keys} device key(s)"));
     }
     if choice == DataChoice::Delete {
         match Dirs::current() {
             Some(d) => {
                 let (paths, notes) = data_paths_to_delete(crate::platform::os_name(), &d);
-                log.extend(notes);
+                for n in notes {
+                    note(&mut log, n);
+                }
                 for p in paths {
                     match remove_path_retrying(&p, REMOVE_LIMIT) {
-                        Ok(()) => log.push(format!("deleted {}", p.display())),
-                        Err(e) => log.push(format!("could not delete everything in {}: {e}", p.display())),
+                        Ok(()) => note(&mut log, format!("deleted {}", p.display())),
+                        Err(e) => note(&mut log, format!("could not delete everything in {}: {e}", p.display())),
                     }
                 }
             }
-            None => log.push("could not find the user's folders; the data folders were not deleted".into()),
+            None => note(&mut log, "could not find the user's folders; the data folders were not deleted".into()),
         }
     }
     if remove_backends {
         match std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.join("backends"))) {
             Some(b) => match remove_path_retrying(&b, REMOVE_LIMIT) {
-                Ok(()) => log.push(format!("deleted {}", b.display())),
-                Err(e) => log.push(format!("could not delete everything in {}: {e}", b.display())),
+                Ok(()) => note(&mut log, format!("deleted {}", b.display())),
+                Err(e) => note(&mut log, format!("could not delete everything in {}: {e}", b.display())),
             },
-            None => log.push("could not find the install folder; backends were not deleted".into()),
+            None => note(&mut log, "could not find the install folder; backends were not deleted".into()),
         }
     }
     if choice == DataChoice::KeepModels {
@@ -354,8 +359,8 @@ pub async fn cleanup(choice: DataChoice, remove_backends: bool) -> Vec<String> {
             std::fs::read_dir(data_dir.join("models")).map(|rd| rd.flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect()).unwrap_or_default();
         pool_sandbox::revoke_stale_grants(&models);
         match keep_settings_only(&data_dir) {
-            Ok(()) => log.push("kept the downloaded models and the settings; removed the logs and this device's identity".into()),
-            Err(e) => log.push(format!("could not clean the data folder: {e}")),
+            Ok(()) => note(&mut log, "kept the downloaded models and the settings; removed the logs and this device's identity".into()),
+            Err(e) => note(&mut log, format!("could not clean the data folder: {e}")),
         }
     }
     if test_bundle_id().is_none() {
