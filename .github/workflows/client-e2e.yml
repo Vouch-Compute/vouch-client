@@ -164,28 +164,6 @@ jobs:
           node e2e/run.mjs --installer "$(cygpath -w "$exe")" --previous "$(cygpath -w "$PREVIOUS")" \
             --mock "$(cygpath -w target/debug/pool-e2e-mock.exe)" --tauri-driver "$(cygpath -w "$RUNNER_TEMP/tools/bin/tauri-driver.exe")" \
             --native-driver "$(cygpath -w "$RUNNER_TEMP/edgedriver/msedgedriver.exe")" --out "$(cygpath -w "$RUNNER_TEMP/e2e-results")"
-      - name: DEBUG probe (temporary)
-        if: failure() && runner.os == 'Windows'
-        shell: pwsh
-        working-directory: .
-        run: |
-          $o = Join-Path $env:RUNNER_TEMP "e2e-results"
-          New-Item -ItemType Directory -Force $o | Out-Null
-          $exe = Join-Path $env:LOCALAPPDATA "Vouch Compute\VouchCompute.exe"
-          & {
-            "exe exists: $(Test-Path $exe)"
-            "session: $([System.Diagnostics.Process]::GetCurrentProcess().SessionId) interactive: $([Environment]::UserInteractive)"
-            Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'VouchCompute|pool-|msedgewebview2|msedgedriver|tauri-driver' } | ForEach-Object { "before: $($_.ProcessId) $($_.ParentProcessId) $($_.CommandLine)" }
-            $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=9333"
-            $p = Start-Process $exe -PassThru -RedirectStandardError (Join-Path $o "probe-app-stderr.txt") -RedirectStandardOutput (Join-Path $o "probe-app-stdout.txt")
-            Start-Sleep 30
-            "app exited: $($p.HasExited) code: $(if ($p.HasExited) { '{0:X}' -f $p.ExitCode })"
-            try { (Invoke-WebRequest http://127.0.0.1:9333/json/version -UseBasicParsing -TimeoutSec 5).Content } catch { "no devtools on 9333: $_" }
-            Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'VouchCompute|pool-|msedgewebview2' } | ForEach-Object { "after: $($_.ProcessId) $($_.ParentProcessId) $($_.CommandLine)" }
-            Get-ChildItem (Join-Path $env:LOCALAPPDATA "com.vouchcompute.app") -Recurse -Force -ErrorAction SilentlyContinue | Select-Object -First 120 | ForEach-Object { $_.FullName }
-            Get-ChildItem (Join-Path $env:LOCALAPPDATA "com.vouchcompute.app\logs") -Force -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 60 }
-            Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartTime = (Get-Date).AddMinutes(-90) } -ErrorAction SilentlyContinue | Where-Object { $_.Message -match 'VouchCompute|msedgewebview2|WebView' } | Select-Object -First 20 | Format-List TimeCreated, Id, ProviderName, Message
-          } *>&1 | Tee-Object (Join-Path $o "debug-probe.txt")
       - name: Summary
         if: always()
         run: cat "$RUNNER_TEMP/e2e-results/summary.md" >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || echo "no results" >> "$GITHUB_STEP_SUMMARY"
