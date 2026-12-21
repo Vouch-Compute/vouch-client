@@ -158,8 +158,26 @@ ok(cliVersion === "2.12.5", `@tauri-apps/cli is ${cliVersion}: compare windows/E
     };
     const alive = (p) => { try { process.kill(p.pid, 0); return true; } catch { return false; } };
     const log = path.join(tmp, "calls.log");
-    const harnessRun = (mode, dir, opts) => spawnSync((opts && opts.exe) || harness, [`/MODE=${mode}`, ...(opts && opts.keep ? ["/KEEP=1"] : [])],
-      { encoding: "utf8", timeout: 60000, env: { ...process.env, ...coreEnv, VOUCH_TEST_INSTDIR: dir, VOUCH_TEST_LOG: log } });
+    // T-339: the timed cases start their clock at the harness's first instruction (it writes the time to
+    // VOUCH_TEST_START), not at the spawn. On a PC whose antivirus inspects every new process, creating the stand-in
+    // installer took 3-17 s before it ran anything (measured 21 Dec: even a one-line C program spent 3 s inside
+    // CreateProcess), which is not the hooks' time. Everything the hooks start, pool-core included, stays inside the
+    // measured window, as it does in a real uninstall; the limits are unchanged.
+    const startFile = path.join(tmp, "harness-start.txt");
+    const harnessRun = (mode, dir, opts) => {
+      fs.rmSync(startFile, { force: true });
+      const r = spawnSync((opts && opts.exe) || harness, [`/MODE=${mode}`, ...(opts && opts.keep ? ["/KEEP=1"] : [])],
+        { encoding: "utf8", timeout: 60000, env: { ...process.env, ...coreEnv, VOUCH_TEST_INSTDIR: dir, VOUCH_TEST_LOG: log, VOUCH_TEST_START: startFile } });
+      r.ended = Date.now();
+      return r;
+    };
+    // milliseconds from the harness's first instruction to its exit (FILETIME: 100 ns units since 1601)
+    const hookMs = (r) => {
+      let ft = "";
+      try { ft = fs.readFileSync(startFile, "utf8").trim(); } catch { /* checked below */ }
+      ok(/^\d+$/.test(ft), `the harness did not record its start time: ${JSON.stringify(ft)}`);
+      return /^\d+$/.test(ft) ? r.ended - Number(BigInt(ft) / 10000n - 11644473600000n) : Infinity;
+    };
     const calls = () => { try { return fs.readFileSync(log, "utf8"); } catch { return ""; } finally { fs.rmSync(log, { force: true }); } };
     const recorder = fs.readFileSync(path.join(tmp, "recorder.exe"));
     const local = path.join(process.env.LOCALAPPDATA, bundleId);
@@ -200,9 +218,8 @@ ok(cliVersion === "2.12.5", `@tauri-apps/cli is ${cliVersion}: compare windows/E
       const runner = run(path.join(d, "pool-runner.exe"));
       await settle();
       ok(alive(core) && alive(runner), "the stand-in agent or runner did not start");
-      const t0 = Date.now();
       const r = harnessRun("uninstall", d);
-      const ms = Date.now() - t0;
+      const ms = hookMs(r);
       await settle();
       ok(r.status === 0, `uninstall exit code ${r.status}, expected 0`);
       ok(ms < 10000, `stopping the helpers took ${ms} ms`);
@@ -320,10 +337,10 @@ ok(cliVersion === "2.12.5", `@tauri-apps/cli is ${cliVersion}: compare windows/E
       coreConfig();
       const holder = run(path.join(local, "EBWebView-standin.exe"));
       await settle();
-      const t0 = Date.now();
       const r = harnessRun("uninstall", d);
+      const ms = hookMs(r);
       ok(r.status === 2, `uninstall with the data folder in use: exit code ${r.status}, expected 2`);
-      ok(Date.now() - t0 < 20000, "the data folder retry must be bounded");
+      ok(ms < 20000, `the data folder retry must be bounded (${ms} ms)`);
       ok(alive(holder), "the hooks stopped a program they do not own");
       ok(!fs.existsSync(path.join(local, "state.json")), "what could be deleted in the data folder was left");
       try { process.kill(holder.pid); } catch { /* stopped */ }
@@ -414,6 +431,13 @@ Var PassiveMode
 !insertmacro MUI_LANGUAGE "English"
 !include "${english}"
 Section
+  ReadEnvStr $R0 VOUCH_TEST_START
+  \${If} $R0 != ""
+    System::Call 'kernel32::GetSystemTimeAsFileTime(*l .r1)'
+    FileOpen $2 $R0 w
+    FileWrite $2 $1
+    FileClose $2
+  \${EndIf}
   ReadEnvStr $INSTDIR VOUCH_TEST_INSTDIR
   StrCpy $UpdateMode 0
   StrCpy $PassiveMode 0
