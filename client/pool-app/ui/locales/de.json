@@ -195,7 +195,9 @@
     "englishBinding": "Dieser Berechtigungstext wird auf Englisch angezeigt. Die englische Fassung ist verbindlich.",
     "sentOnly": "Wird nur an den Kontodienst von Vouch Compute gesendet, nie an das Auftragsnetzwerk. Version {version}.",
     "refuse": "Nicht erlauben",
-    "accept": "Erlauben und fortfahren"
+    "accept": "Erlauben und fortfahren",
+    "loadFailed": "Der Text der Berechtigung konnte nicht geladen werden. Prüfen Sie, ob der Vouch Compute-Agent läuft, und versuchen Sie es dann erneut.",
+    "refusedNote": "Ohne die Hardwareprüfung kann Vouch Compute diesen Computer nicht für bezahlte Arbeit registrieren. Sie stellt sicher, dass ein physischer Rechner als ein Gerät zählt. Es wurde nichts erfasst oder gesendet. Sie können Ihre Entscheidung jederzeit in der App ändern."
   },
   "estimate": {
     "title": "Ihre Schätzung",
@@ -247,6 +249,15 @@
       "releasable": "Wird mit der nächsten wöchentlichen Auszahlung ausgezahlt",
       "sent": "An Ihr Auszahlungskonto gezahlt",
       "clawedBack": "Nach Prüfung storniert"
+    },
+    "alerts": {
+      "noPayoutAccount": "Fügen Sie ein Auszahlungskonto hinzu, um Ihre Auszahlungen in USD zu erhalten.",
+      "payoutAccountHold": "Ihr Auszahlungskonto wurde kürzlich geändert. Auszahlungen laufen nach der 72-stündigen Sicherheitssperre weiter.",
+      "kycRequired": "Vor Ihrer nächsten Auszahlung ist eine Identitätsprüfung nötig.",
+      "region": "In Ihrer Region sind Auszahlungen nicht verfügbar.",
+      "reverify": "Bitte bestätigen Sie vor Ihrer nächsten Auszahlung Ihre Identität mit einem kurzen Selfie-Check.",
+      "recoveryHold": "Nach einer Kontowiederherstellung sind Auszahlungen 7 Tage lang pausiert.",
+      "other": "Etwas hält Ihre nächste Auszahlung auf. Details finden Sie im Web-Dashboard."
     }
   },
   "payout": {
@@ -407,7 +418,11 @@
         "verify": "Im Web bestätigen",
         "manage": "Geräte verwalten",
         "reviewPermission": "Hardware-Berechtigung prüfen",
-        "registerNew": "Als neues Gerät registrieren"
+        "registerNew": "Als neues Gerät registrieren",
+        "reasonHardwareInUse": "Dieser Computer ist bereits bei einem anderen Vouch Compute-Konto registriert. Entfernen Sie ihn zuerst aus diesem Konto („Geräte“ im Web, mit dem anderen Konto angemeldet) und versuchen Sie es dann hier erneut. Ein Computer kann nur von einem Konto genutzt werden.",
+        "reasonDeviceLimit": "Ihr Konto hat seine Gerätegrenze erreicht. Bestätigen Sie Ihre Identität im Web oder entfernen Sie ein Gerät, das Sie nicht mehr nutzen, und versuchen Sie es dann erneut.",
+        "reasonRefused": "Vouch Compute kann diesen Computer nicht registrieren. Wenn Sie das für einen Fehler halten, wenden Sie sich an den Support.",
+        "reasonOther": "Vouch Compute kann diesen Computer gerade nicht registrieren. Versuchen Sie es später erneut oder wenden Sie sich an den Support, wenn es weiterhin passiert."
       },
       "enrolling": {
         "title": "Gerät wird registriert…",
@@ -423,7 +438,10 @@
       "errors": {
         "signinExpired": "Ihre Anmeldung ist abgelaufen. Melden Sie sich erneut an.",
         "noAnswer": "Der Kontoserver hat nicht rechtzeitig geantwortet. Prüfen Sie Ihre Internetverbindung und versuchen Sie es erneut.",
-        "keyChanged": "Der Schlüssel dieses Computers hat sich seit der Registrierung geändert. Wählen Sie „Erneut versuchen“, um ihn neu zu registrieren."
+        "keyChanged": "Der Schlüssel dieses Computers hat sich seit der Registrierung geändert. Wählen Sie „Erneut versuchen“, um ihn neu zu registrieren.",
+        "signinCodeExpired": "Der Anmeldecode ist abgelaufen, bevor er bestätigt wurde. Starten Sie die Anmeldung erneut.",
+        "signinDeclined": "Die Anmeldung wurde im Web abgelehnt. Starten Sie die Anmeldung erneut, um fortzufahren.",
+        "other": "Etwas ist schiefgelaufen. Versuchen Sie es erneut oder wenden Sie sich an den Support, wenn es weiterhin passiert."
       },
       "ready": {
         "title": "Diesen Computer registrieren",
@@ -581,7 +599,8 @@
       "hint": "Nur wenn Sie im Web eine Kontowiederherstellung gestartet haben und dort ein Code aus dieser App verlangt wird.",
       "codeLabel": "Code aus dem Web",
       "sign": "Mit diesem Gerät signieren",
-      "start": "Ich habe einen Wiederherstellungscode"
+      "start": "Ich habe einen Wiederherstellungscode",
+      "sent": "Erledigt. Die Wiederherstellung wartet 72 Stunden, und Auszahlungen bleiben danach 7 Tage lang gesperrt. Wenn Sie das nicht waren, brechen Sie sie im Web ab."
     },
     "repair": {
       "summary": "Erweitert: Geräteidentität reparieren",

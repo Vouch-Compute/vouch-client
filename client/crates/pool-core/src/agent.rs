@@ -51,9 +51,13 @@ pub enum SignIn {
     ChooseReplace { candidates: Vec<ReplaceCandidate> },
     Enrolling,
     Done,
-    /// Enrollment refused for a reason the user can act on (`code` is the server's error code).
+    /// Enrollment refused for a reason the user can act on (`code` is the server's error code). The app shows a
+    /// translated text chosen by `code` (a generic one for a code it does not know); `message` is English, for logs and
+    /// older apps, and is never shown (T-340).
     Blocked { code: String, message: String },
-    /// `code` names the errors the app translates (`signin_expired`, `no_answer`, `key_changed`); others show `message`.
+    /// `code` chooses the translated text the app shows (`signin_expired`, `signin_code_expired`, `signin_declined`,
+    /// `signin_failed`, `no_answer`, `key_changed`, `enrollment_failed`; a generic one otherwise). `message` is English,
+    /// for logs only, and is never shown (T-340).
     Error {
         message: String,
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -120,6 +124,29 @@ struct NoAnswer;
 #[derive(Debug, Clone, Copy, PartialEq, thiserror::Error)]
 #[error("Your sign-in has expired. Sign in again.")]
 pub struct SignInExpired;
+
+/// The sign-in code from `signin.start` ran out before the user approved it on the web.
+#[derive(Debug, Clone, Copy, PartialEq, thiserror::Error)]
+#[error("the sign-in code expired, start again")]
+struct SignInCodeExpired;
+
+/// The user (or the account server) declined the sign-in on the web.
+#[derive(Debug, Clone, Copy, PartialEq, thiserror::Error)]
+#[error("sign-in was declined")]
+struct SignInDeclined;
+
+/// The sign-in state after a failed device-code sign-in. Every failure carries a code the app translates; the
+/// English message is for logs only (T-340).
+fn signin_failed(e: &anyhow::Error) -> SignIn {
+    let code = if e.downcast_ref::<SignInCodeExpired>().is_some() {
+        "signin_code_expired"
+    } else if e.downcast_ref::<SignInDeclined>().is_some() {
+        "signin_declined"
+    } else {
+        "signin_failed"
+    };
+    SignIn::error_code(code, &e.to_string())
+}
 
 /// The server's KeySet did not verify against the roots built into this app: no session is attempted.
 #[derive(Debug, thiserror::Error)]
@@ -708,7 +735,7 @@ impl Agent {
                 loop {
                     tokio::time::sleep(Duration::from_secs(interval)).await;
                     if now_ms() > deadline {
-                        anyhow::bail!("the sign-in code expired, start again");
+                        return Err(SignInCodeExpired.into());
                     }
                     // a transient network error (the server restarting, a dropped connection) is not a failed sign-in:
                     // keep polling until the code expires
@@ -723,8 +750,8 @@ impl Agent {
                     match poll {
                         TokenPoll::Pending => {}
                         TokenPoll::SlowDown => interval += 5,
-                        TokenPoll::Denied => anyhow::bail!("sign-in was declined"),
-                        TokenPoll::Expired => anyhow::bail!("the sign-in code expired, start again"),
+                        TokenPoll::Denied => return Err(SignInDeclined.into()),
+                        TokenPoll::Expired => return Err(SignInCodeExpired.into()),
                         TokenPoll::Ok(t) => {
                             me.store_tokens(&t);
                             break;
@@ -742,7 +769,10 @@ impl Agent {
                     me.wake.notify_waiters();
                     me.continue_enrollment(None).await
                 }
-                Err(e) => me.set_signin(SignIn::Error { message: e.to_string(), code: None }),
+                Err(e) => {
+                    tracing::warn!("sign-in failed: {e:#}");
+                    me.set_signin(signin_failed(&e))
+                }
             }
         });
         Ok(st)
@@ -886,7 +916,7 @@ impl Agent {
                 SignIn::Blocked { code: v.code.clone(), message: enrollment_refusal_message(&v.code).unwrap_or_default().into() }
             }
             _ if e.downcast_ref::<NoAnswer>().is_some() => SignIn::error_code("no_answer", NO_ANSWER),
-            _ => SignIn::Error { message: e.to_string(), code: None },
+            _ => SignIn::error_code("enrollment_failed", &e.to_string()),
         };
         // a refusal is remembered, so the next start shows it instead of asking the server again on its own
         if let SignIn::Blocked { code, .. } = &s {
@@ -1631,6 +1661,18 @@ mod tests {
         for bad in ["", "abc", &format!("{id}.AAAA"), &format!("not-a-uuid.{b64u}"), &b64u] {
             assert!(super::parse_recovery_code(bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn signin_failures_always_carry_a_code() {
+        // T-340: the app translates by code and never shows the English message
+        let code = |e: anyhow::Error| match super::signin_failed(&e) {
+            super::SignIn::Error { code: Some(c), .. } => c,
+            other => panic!("not a coded error: {other:?}"),
+        };
+        assert_eq!(code(super::SignInCodeExpired.into()), "signin_code_expired");
+        assert_eq!(code(super::SignInDeclined.into()), "signin_declined");
+        assert_eq!(code(anyhow::anyhow!("vault 500: boom")), "signin_failed");
     }
 
     #[test]

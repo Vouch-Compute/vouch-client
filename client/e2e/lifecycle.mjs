@@ -256,6 +256,9 @@ export async function lifecycle(ctx) {
     await bothLanguages(ctx, "blocked-hardware-in-use", async (code) => {
       const x = await untilView(S(), "blocked", (y) => y.lang === code && y.obTitle);
       assert(x.obTitle === (await T("onboarding.device.blocked.title")), `blocked title in ${code}: ${x.obTitle}`);
+      // T-340: the reason is this language's text for the code, never the agent's English message
+      const reason = (await T("onboarding.device.blocked.reasonHardwareInUse")).replace(/\s+/g, " ").trim();
+      assert(x.alerts.some((a) => a.includes(reason)), `blocked reason in ${code}`, x.alerts);
       return x;
     });
     await mock.scenario({ refuse_enroll: null });

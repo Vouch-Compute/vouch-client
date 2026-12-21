@@ -195,7 +195,9 @@
     "englishBinding": "Este texto de permissão é exibido em inglês. A versão em inglês é a que prevalece.",
     "sentOnly": "Enviado apenas ao serviço de contas do Vouch Compute, nunca à rede de trabalhos. Versão {version}.",
     "refuse": "Não permitir",
-    "accept": "Permitir e continuar"
+    "accept": "Permitir e continuar",
+    "loadFailed": "Não foi possível carregar o texto da permissão. Verifique se o agente do Vouch Compute está em execução e tente de novo.",
+    "refusedNote": "O Vouch Compute não pode registrar este computador para trabalho pago sem a verificação de hardware. Ela garante que cada máquina física conte como um único dispositivo. Nada foi coletado nem enviado. Você pode mudar de ideia a qualquer momento no app."
   },
   "estimate": {
     "title": "Sua estimativa",
@@ -247,6 +249,15 @@
       "releasable": "Sai no próximo pagamento semanal",
       "sent": "Pago na sua conta de recebimento",
       "clawedBack": "Revertido após análise"
+    },
+    "alerts": {
+      "noPayoutAccount": "Adicione uma conta de recebimento para receber seus pagamentos em USD.",
+      "payoutAccountHold": "Sua conta de recebimento mudou recentemente. Os pagamentos voltam após a retenção de segurança de 72 horas.",
+      "kycRequired": "É preciso verificar sua identidade antes do próximo pagamento.",
+      "region": "Os pagamentos não estão disponíveis na sua região.",
+      "reverify": "Confirme sua identidade com uma verificação rápida por selfie antes do próximo pagamento.",
+      "recoveryHold": "Os pagamentos ficam pausados por 7 dias após a recuperação da conta.",
+      "other": "Algo está retendo seu próximo pagamento. Abra o painel web para ver os detalhes."
     }
   },
   "payout": {
@@ -407,7 +418,11 @@
         "verify": "Verificar na web",
         "manage": "Gerenciar dispositivos",
         "reviewPermission": "Revisar a permissão de hardware",
-        "registerNew": "Registrar como dispositivo novo"
+        "registerNew": "Registrar como dispositivo novo",
+        "reasonHardwareInUse": "Este computador já está registrado em outra conta do Vouch Compute. Primeiro remova-o dessa conta (Dispositivos na web, conectado à outra conta) e tente de novo aqui. Só uma conta pode usar um computador.",
+        "reasonDeviceLimit": "Sua conta atingiu o limite de dispositivos. Verifique sua identidade na web ou remova um dispositivo que você não usa mais e tente de novo.",
+        "reasonRefused": "O Vouch Compute não pode registrar este computador. Se você acha que é um erro, fale com o suporte.",
+        "reasonOther": "O Vouch Compute não pode registrar este computador no momento. Tente de novo mais tarde ou fale com o suporte se continuar acontecendo."
       },
       "enrolling": {
         "title": "Registrando este dispositivo…",
@@ -423,7 +438,10 @@
       "errors": {
         "signinExpired": "Seu login expirou. Entre de novo.",
         "noAnswer": "O servidor de contas não respondeu a tempo. Verifique sua conexão com a internet e tente de novo.",
-        "keyChanged": "A chave deste computador mudou desde o registro. Escolha \"Tentar de novo\" para registrá-lo novamente."
+        "keyChanged": "A chave deste computador mudou desde o registro. Escolha \"Tentar de novo\" para registrá-lo novamente.",
+        "signinCodeExpired": "O código de login expirou antes de ser aprovado. Comece o login de novo.",
+        "signinDeclined": "O login foi recusado na web. Comece o login de novo para continuar.",
+        "other": "Algo deu errado. Tente de novo ou fale com o suporte se continuar acontecendo."
       },
       "ready": {
         "title": "Registrar este computador",
@@ -581,7 +599,8 @@
       "hint": "Só se você iniciou uma recuperação de conta na web e ela pedir um código deste app.",
       "codeLabel": "Código da web",
       "sign": "Assinar com este dispositivo",
-      "start": "Tenho um código de recuperação"
+      "start": "Tenho um código de recuperação",
+      "sent": "Pronto. A recuperação aguarda 72 horas, e os pagamentos ficam congelados por 7 dias depois que ela termina. Se não foi você, cancele na web."
     },
     "repair": {
       "summary": "Avançado: reparar a identidade do dispositivo",

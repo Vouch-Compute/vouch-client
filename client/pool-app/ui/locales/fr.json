@@ -195,7 +195,9 @@
     "englishBinding": "Ce texte d’autorisation est affiché en anglais. La version anglaise fait foi.",
     "sentOnly": "Envoyé uniquement au service de comptes de Vouch Compute, jamais au réseau de tâches. Version {version}.",
     "refuse": "Ne pas autoriser",
-    "accept": "Autoriser et continuer"
+    "accept": "Autoriser et continuer",
+    "loadFailed": "Le texte de l’autorisation n’a pas pu être chargé. Vérifiez que l’agent Vouch Compute fonctionne, puis réessayez.",
+    "refusedNote": "Vouch Compute ne peut pas enregistrer cet ordinateur pour du travail payé sans la vérification du matériel. Elle garantit qu’une machine physique compte pour un seul appareil. Rien n’a été collecté ni envoyé. Vous pouvez changer d’avis à tout moment dans l’application."
   },
   "estimate": {
     "title": "Votre estimation",
@@ -247,6 +249,15 @@
       "releasable": "Part avec le prochain versement hebdomadaire",
       "sent": "Versé sur votre compte de versement",
       "clawedBack": "Annulé après examen"
+    },
+    "alerts": {
+      "noPayoutAccount": "Ajoutez un compte de versement pour recevoir vos versements en USD.",
+      "payoutAccountHold": "Votre compte de versement a changé récemment. Les versements reprennent après le délai de sécurité de 72 heures.",
+      "kycRequired": "Une vérification d’identité est nécessaire avant votre prochain versement.",
+      "region": "Les versements ne sont pas disponibles dans votre région.",
+      "reverify": "Veuillez confirmer votre identité avec une courte vérification par selfie avant votre prochain versement.",
+      "recoveryHold": "Les versements sont suspendus pendant 7 jours après une récupération de compte.",
+      "other": "Quelque chose retient votre prochain versement. Ouvrez le tableau de bord web pour en savoir plus."
     }
   },
   "payout": {
@@ -407,7 +418,11 @@
         "verify": "Vérifier sur le web",
         "manage": "Gérer les appareils",
         "reviewPermission": "Revoir l’autorisation matérielle",
-        "registerNew": "Enregistrer comme nouvel appareil"
+        "registerNew": "Enregistrer comme nouvel appareil",
+        "reasonHardwareInUse": "Cet ordinateur est déjà enregistré sur un autre compte Vouch Compute. Retirez-le d’abord de ce compte (Appareils sur le web, connecté à l’autre compte), puis réessayez ici. Un ordinateur ne peut être utilisé que par un seul compte.",
+        "reasonDeviceLimit": "Votre compte a atteint sa limite d’appareils. Vérifiez votre identité sur le web ou retirez un appareil que vous n’utilisez plus, puis réessayez.",
+        "reasonRefused": "Vouch Compute ne peut pas enregistrer cet ordinateur. Si vous pensez qu’il s’agit d’une erreur, contactez le support.",
+        "reasonOther": "Vouch Compute ne peut pas enregistrer cet ordinateur pour le moment. Réessayez plus tard, ou contactez le support si le problème persiste."
       },
       "enrolling": {
         "title": "Enregistrement de cet appareil…",
@@ -423,7 +438,10 @@
       "errors": {
         "signinExpired": "Votre connexion a expiré. Connectez-vous à nouveau.",
         "noAnswer": "Le serveur de comptes n’a pas répondu à temps. Vérifiez votre connexion internet, puis réessayez.",
-        "keyChanged": "La clé de cet ordinateur a changé depuis son enregistrement. Choisissez « Réessayer » pour l’enregistrer à nouveau."
+        "keyChanged": "La clé de cet ordinateur a changé depuis son enregistrement. Choisissez « Réessayer » pour l’enregistrer à nouveau.",
+        "signinCodeExpired": "Le code de connexion a expiré avant d’être approuvé. Recommencez la connexion.",
+        "signinDeclined": "La connexion a été refusée sur le web. Recommencez la connexion pour continuer.",
+        "other": "Un problème est survenu. Réessayez, ou contactez le support si le problème persiste."
       },
       "ready": {
         "title": "Enregistrer cet ordinateur",
@@ -581,7 +599,8 @@
       "hint": "Uniquement si vous avez lancé une récupération de compte sur le web et qu’elle demande un code de cette application.",
       "codeLabel": "Code du web",
       "sign": "Signer avec cet appareil",
-      "start": "J’ai un code de récupération"
+      "start": "J’ai un code de récupération",
+      "sent": "C’est fait. La récupération attend 72 heures, et les versements restent gelés pendant 7 jours après la fin. Si ce n’est pas vous, annulez-la sur le web."
     },
     "repair": {
       "summary": "Avancé : réparer l’identité de l’appareil",

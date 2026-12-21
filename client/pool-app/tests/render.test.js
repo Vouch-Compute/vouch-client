@@ -72,6 +72,15 @@ const heroXss = hero(snap({ job: { model_id: XSS, since_ms: now } }));
 if (!heroXss.sub.includes(XSS)) fail("hero sub should be plain text (escaped by the caller)");
 const earn = api.earningsHtml({ totals: { pending: "1.000000000" }, alerts: [{ message: XSS }], as_of: "2026-11-17" });
 noRaw(earn, "earnings alerts");
+{
+  // T-340: payout blockers are shown by code, never with the server's English message
+  const coded = api.earningsHtml({ totals: {}, as_of: "2026-11-17", alerts: [{ code: "wallet_missing", message: "Server words" }, { code: XSS, message: "Server words" }] });
+  noRaw(coded, "earnings alert code");
+  if (coded.includes("Server words") || !coded.includes("Add a payout account") || !coded.includes("holding up your next payout")) fail("earnings alerts are shown by code");
+  const refused = api.consentHtml({ text: "t", version: "v1", refused_message: "Agent words" }, "refused");
+  if (refused.includes("Agent words") || !refused.includes("without the hardware check")) fail("consent refusal is shown translated");
+  if (api.consentHtml({ error: "agent not running" }).includes("agent not running")) fail("consent load error shows the raw error");
+}
 const est = api.estimateHtml({ err: XSS });
 noRaw(est, "estimate error");
 const bench = api.benchHtml({ state: "running", started_ms: now - 600e3, duration_s: 1200, segments: XSS }, now, false);
@@ -209,12 +218,22 @@ for (const [b, label, accel] of [["candle-metal", "Graphics card (Metal)", true]
   }
   if (!states.busy.includes("Creating this computer")) fail("enroll step: the running call says what it does");
   if (!states.timedOut.includes("taking too long") || !retry(states.timedOut)) fail("enroll step: time limit shows the error with Try again");
-  if (!states.error.includes("vault 503: unavailable") || !retry(states.error)) fail("enroll step: error shows the agent's message and Try again");
+  // T-340: the agent's or the server's English words are never shown; a code the app doesn't know gets a general text
+  if (states.error.includes("vault 503") || !states.error.includes("Something went wrong") || !retry(states.error)) fail("enroll step: an uncoded error shows the general text and Try again");
   if (!states.idle.includes("Register this computer") || !retry(states.idle) || !retry(states.missing)) fail("enroll step: idle offers to register");
-  if (!states.unknown.includes("The agent says why.") || !retry(states.unknown)) fail("enroll step: unknown state shows the agent's message");
+  if (states.unknown.includes("The agent says why.") || !states.unknown.includes("waiting_for_magic") || !retry(states.unknown)) fail("enroll step: unknown state names it, never the agent's words");
   if (!states.unknownBare.includes("waiting_for_magic") || !states.pending.includes("(pending)")) fail("enroll step: unknown state without a message names it");
   if (!states.blocked.includes("registered for paid work right now") || !retry(states.blocked)) fail("enroll step: refused shows the reason and Try again");
-  if (!states.blockedOther.includes("Ask support.")) fail("enroll step: other refusals show the agent's words");
+  if (states.blockedOther.includes("Ask support.") || !states.blockedOther.includes("register this computer right now") || !retry(states.blockedOther)) fail("enroll step: other refusals show the general text");
+  for (const [code, words] of [["hardware_in_use", "already registered to another"], ["device_limit", "reached its device limit"], ["enrollment_refused", "contact support"],
+    ["consent_required", "without the hardware check"], ["consent_refused", "without the hardware check"], ["hw_ids_required", "enough hardware details"]]) {
+    const h = api.enrollStepHtml({ state: "blocked", code, message: "English from the agent" }, idle);
+    if (!h.includes(words) || h.includes("English from the agent")) fail(`enroll step: refusal ${code} is shown by its code`);
+  }
+  for (const [code, words] of [["signin_code_expired", "code expired"], ["signin_declined", "was declined"], ["signin_failed", "Something went wrong"], ["enrollment_failed", "Something went wrong"]]) {
+    const h = api.enrollStepHtml({ state: "error", code, message: "English from the agent" }, idle);
+    if (!h.includes(words) || h.includes("English from the agent")) fail(`enroll step: error ${code} is shown by its code`);
+  }
   if (!states.choose.includes('data-replace="d1"')) fail("enroll step: replace choice");
   const coded = api.enrollStepHtml({ state: "error", code: "signin_expired", message: "English from the agent" }, idle);
   if (!coded.includes("Your sign-in has expired") || coded.includes("English from the agent")) fail("enroll step: coded errors are translated");

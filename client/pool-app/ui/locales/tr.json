@@ -195,7 +195,9 @@
     "englishBinding": "Bu izin metni İngilizce gösterilir. Bağlayıcı olan İngilizce metindir.",
     "sentOnly": "Yalnızca Vouch Compute'un hesap hizmetine gönderilir, iş ağına asla gönderilmez. Sürüm {version}.",
     "refuse": "İzin verme",
-    "accept": "İzin ver ve devam et"
+    "accept": "İzin ver ve devam et",
+    "loadFailed": "İzin metni yüklenemedi. Vouch Compute aracısının çalıştığından emin olun, ardından yeniden deneyin.",
+    "refusedNote": "Vouch Compute, donanım kontrolü olmadan bu bilgisayarı ücretli iş için kaydedemez. Bu kontrol, her fiziksel makinenin tek bir cihaz sayılmasını sağlar. Hiçbir şey toplanmadı veya gönderilmedi. Kararınızı istediğiniz zaman uygulamadan değiştirebilirsiniz."
   },
   "estimate": {
     "title": "Tahmininiz",
@@ -247,6 +249,15 @@
       "releasable": "Bir sonraki haftalık ödemeyle gönderilir",
       "sent": "Ödeme hesabınıza ödendi",
       "clawedBack": "İnceleme sonrası geri alındı"
+    },
+    "alerts": {
+      "noPayoutAccount": "USD ödemelerinizi almak için bir ödeme hesabı ekleyin.",
+      "payoutAccountHold": "Ödeme hesabınız yakın zamanda değişti. Ödemeler 72 saatlik güvenlik bekleme süresinden sonra devam eder.",
+      "kycRequired": "Bir sonraki ödemenizden önce kimlik doğrulaması gerekiyor.",
+      "region": "Bulunduğunuz bölgede ödeme yapılamıyor.",
+      "reverify": "Bir sonraki ödemenizden önce lütfen kısa bir selfie kontrolüyle kimliğinizi onaylayın.",
+      "recoveryHold": "Hesap kurtarmadan sonra ödemeler 7 gün duraklatılır.",
+      "other": "Bir sonraki ödemenizi bekleten bir durum var. Ayrıntılar için web panelini açın."
     }
   },
   "payout": {
@@ -407,7 +418,11 @@
         "verify": "Web'de doğrulayın",
         "manage": "Cihazları yönet",
         "reviewPermission": "Donanım iznini gözden geçir",
-        "registerNew": "Yeni bir cihaz olarak kaydet"
+        "registerNew": "Yeni bir cihaz olarak kaydet",
+        "reasonHardwareInUse": "Bu bilgisayar zaten başka bir Vouch Compute hesabına kayıtlı. Önce onu o hesaptan kaldırın (diğer hesapla oturum açıp web'de Cihazlar'dan), sonra burada yeniden deneyin. Bir bilgisayarı yalnızca tek bir hesap kullanabilir.",
+        "reasonDeviceLimit": "Hesabınız cihaz sınırına ulaştı. Web'de kimliğinizi doğrulayın ya da artık kullanmadığınız bir cihazı kaldırın, ardından yeniden deneyin.",
+        "reasonRefused": "Vouch Compute bu bilgisayarı kaydedemiyor. Bunun bir hata olduğunu düşünüyorsanız destek ekibiyle iletişime geçin.",
+        "reasonOther": "Vouch Compute bu bilgisayarı şu anda kaydedemiyor. Daha sonra yeniden deneyin; sorun devam ederse destek ekibiyle iletişime geçin."
       },
       "enrolling": {
         "title": "Bu cihaz kaydediliyor…",
@@ -423,7 +438,10 @@
       "errors": {
         "signinExpired": "Oturumunuzun süresi doldu. Yeniden oturum açın.",
         "noAnswer": "Hesap sunucusu zamanında yanıt vermedi. İnternet bağlantınızı kontrol edip yeniden deneyin.",
-        "keyChanged": "Bu bilgisayarın anahtarı kaydedildikten sonra değişti. Yeniden kaydetmek için \"Yeniden dene\"yi seçin."
+        "keyChanged": "Bu bilgisayarın anahtarı kaydedildikten sonra değişti. Yeniden kaydetmek için \"Yeniden dene\"yi seçin.",
+        "signinCodeExpired": "Oturum açma kodunun süresi onaylanmadan doldu. Oturum açmayı yeniden başlatın.",
+        "signinDeclined": "Oturum açma web'de reddedildi. Devam etmek için oturum açmayı yeniden başlatın.",
+        "other": "Bir sorun oluştu. Yeniden deneyin; sorun devam ederse destek ekibiyle iletişime geçin."
       },
       "ready": {
         "title": "Bu bilgisayarı kaydet",
@@ -581,7 +599,8 @@
       "hint": "Yalnızca web'de bir hesap kurtarma başlattıysanız ve bu uygulamadan bir kod isteniyorsa.",
       "codeLabel": "Web'deki kod",
       "sign": "Bu cihazla imzala",
-      "start": "Kurtarma kodum var"
+      "start": "Kurtarma kodum var",
+      "sent": "Tamamlandı. Kurtarma 72 saat bekler ve tamamlandıktan sonra ödemeler 7 gün dondurulur. Bu işlemi siz yapmadıysanız web'de iptal edin."
     },
     "repair": {
       "summary": "Gelişmiş: cihaz kimliğini onar",

@@ -58,8 +58,13 @@ in as values.
 
 - The hardware-identifier consent text and other texts the agent sends (they are versioned with vault). The app
   shows a short translated note that the English text is binding.
-- Messages from the agent or the server without a mapped code, and the update policy's security reasons inside
-  the translated update errors.
+- Technical details (an error from the operating system or the network) inside a translated sentence, such as
+  `estimate.unavailable` or `home.lastProblem`, and the update policy's security reasons inside the translated update
+  errors.
+- Never the agent's or the server's own English `message` for a sign-in, registration or payout state (T-340). Those
+  states are shown by their `code` (`ENROLL_ERRORS`, `ENROLL_REFUSALS` and `PAYOUT_ALERTS` in `app.js`), and a code the
+  app doesn't know gets a general translated text. A new code from the server needs a key here in all languages;
+  `tests/i18n-render.test.js` fails if a blocked or error state shows English in another language.
 - The titles of the legal documents accepted when linking a device (Contributor Agreement, Acceptable Use Policy)
   and the documents themselves. Only the lead-in (`legal.linkAccept`) is translated, with the binding note.
 - The word typed to confirm removing a device (`REMOVE`).
