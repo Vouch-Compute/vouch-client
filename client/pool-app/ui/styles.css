@@ -588,3 +588,8 @@ input[type="time"], input[type="number"], input:not([type]), select {
 .ob-card > h1 + .lede { margin-top: -8px; }
 .ob-hero h1 { margin-bottom: 4px; }
 .dev-head { padding-bottom: 14px; border-bottom: 1px solid var(--border); }
+
+/* T-364: Models card. The model id stays left to right inside right-to-left text; the state label may wrap. */
+.model-row label { align-items: flex-start; min-width: 0; }
+.model-row label strong { overflow-wrap: anywhere; }
+.model-row .badge { white-space: normal; margin-top: 4px; }

@@ -594,6 +594,35 @@
       "confirmLabel": "Onaylamak için {word} yazın"
     }
   },
+  "models": {
+    "title": "Modeller",
+    "sub": "Bu bilgisayara izin verilen modellerden hangilerini çalıştıracağını seçin.",
+    "unavailable": "Model listesi, bu bilgisayar kayıtlı olduğunda ve sunucuya ulaşılabildiğinde burada görünür.",
+    "none": "Bu bilgisayarın donanımı için henüz izin verilen bir model yok.",
+    "managed": "Bu bilgisayardaki modelleri Vouch Compute yönetir.",
+    "toggleLabel": "{model} modelini çalıştır",
+    "state": {
+      "serving": "Hizmet veriyor",
+      "testing": "Cihazınız test ediliyor",
+      "waiting": "Testini bekliyor",
+      "off": "Kapalı",
+      "notAllowed": "Bu donanımda izin verilmiyor"
+    },
+    "testNote": "Açtığınız bir model önce bu bilgisayarda yaklaşık 20 dakikalık bir test çalıştırır. Ancak test başarılı olduktan sonra kazandırır ve test için ödeme yapılmaz.",
+    "allNote": "Tüm modeller açıkken bu bilgisayara izin verilen yeni modeller otomatik olarak eklenir.",
+    "lastOne": "En az bir modeli açık tutun.",
+    "changesLeft": "{n, plural, =0 {Bugün başka değişiklik yapamazsınız.} one {Bugün en fazla # değişiklik daha yapabilirsiniz.} other {Bugün en fazla # değişiklik daha yapabilirsiniz.}}",
+    "limitNote": "{max, plural, one {Modellerinizi günde en fazla # kez değiştirebilirsiniz.} other {Modellerinizi günde en fazla # kez değiştirebilirsiniz.}}",
+    "save": "Modelleri kaydet",
+    "undo": "Değişiklikleri geri al",
+    "saving": "Kaydediliyor…",
+    "saved": "Modeller kaydedildi. Yeni eklenen bir model, kazandırmaya başlamadan önce test edilir.",
+    "error": {
+      "rateLimited": "Bugün modellerinizi çok sık değiştirdiniz. Yarın tekrar deneyin.",
+      "managed": "Bu bilgisayardaki modelleri Vouch Compute yönetir, bu nedenle burada değiştirilemez.",
+      "notAvailable": "Bu modellerin bazılarına artık bu bilgisayarda izin verilmiyor. Liste yenilendi."
+    }
+  },
   "toast": {
     "settingsSaved": "Ayarlar kaydedildi",
     "saved": "Kaydedildi",

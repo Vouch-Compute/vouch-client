@@ -594,6 +594,35 @@
       "confirmLabel": "Saisissez {word} pour confirmer"
     }
   },
+  "models": {
+    "title": "Modèles",
+    "sub": "Choisissez les modèles que cet ordinateur exécute parmi ceux qui sont autorisés.",
+    "unavailable": "La liste des modèles s’affiche ici lorsque cet ordinateur est enregistré et que le serveur est joignable.",
+    "none": "Aucun modèle n’est encore autorisé pour le matériel de cet ordinateur.",
+    "managed": "Vouch Compute gère les modèles de cet ordinateur.",
+    "toggleLabel": "Exécuter {model}",
+    "state": {
+      "serving": "En service",
+      "testing": "Test de votre appareil",
+      "waiting": "En attente de son test",
+      "off": "Désactivé",
+      "notAllowed": "Non autorisé sur ce matériel"
+    },
+    "testNote": "Un modèle que vous activez passe d’abord un test d’environ 20 minutes sur cet ordinateur. Il ne rapporte qu’une fois le test réussi, et le test n’est pas payé.",
+    "allNote": "Lorsque tous les modèles sont activés, les nouveaux modèles autorisés pour cet ordinateur sont ajoutés automatiquement.",
+    "lastOne": "Gardez au moins un modèle activé.",
+    "changesLeft": "{n, plural, =0 {Plus aucune modification possible aujourd’hui.} one {Vous pouvez encore effectuer au plus # modification aujourd’hui.} other {Vous pouvez encore effectuer au plus # modifications aujourd’hui.}}",
+    "limitNote": "{max, plural, one {Vous pouvez modifier vos modèles jusqu’à # fois par jour.} other {Vous pouvez modifier vos modèles jusqu’à # fois par jour.}}",
+    "save": "Enregistrer les modèles",
+    "undo": "Annuler les modifications",
+    "saving": "Enregistrement…",
+    "saved": "Modèles enregistrés. Un modèle nouvellement ajouté est testé avant de rapporter.",
+    "error": {
+      "rateLimited": "Vous avez modifié vos modèles trop souvent aujourd’hui. Réessayez demain.",
+      "managed": "Vouch Compute gère les modèles de cet ordinateur : ils ne peuvent donc pas être modifiés ici.",
+      "notAvailable": "Certains de ces modèles ne sont plus autorisés pour cet ordinateur. La liste a été actualisée."
+    }
+  },
   "toast": {
     "settingsSaved": "Paramètres enregistrés",
     "saved": "Enregistré",

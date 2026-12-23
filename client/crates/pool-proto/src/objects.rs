@@ -885,37 +885,69 @@ impl HwIdentifiers {
     }
 }
 
-pub const DEVICE_CONTROL_ACTIONS: [&str; 3] = ["pause", "resume", "self_revoke"];
+pub const DEVICE_CONTROL_ACTIONS: [&str; 4] = ["pause", "resume", "self_revoke", "set_models"];
+/// The most models a contributor's pick may name (cddl 1.4.0, `[1*16 tstr]`).
+pub const MAX_PICKED_MODELS: usize = 16;
 
-/// `DeviceControl` (cddl 1.2.0, `pool/device-control/v1`): the app's pause / resume / "Remove this device",
-/// signed by the device's current key and sent to `POST /v1/devices/{id}/control`. `ts` within ±60 s at the server,
-/// `nonce` single use.
+/// A model id as the server accepts it in a pick: 1-128 characters of `A-Z a-z 0-9 . _ / -`, starting with a letter or
+/// digit.
+pub fn is_model_id(s: &str) -> bool {
+    let b = s.as_bytes();
+    !b.is_empty()
+        && b.len() <= 128
+        && b[0].is_ascii_alphanumeric()
+        && b.iter().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'.' | b'_' | b'/' | b'-'))
+}
+
+/// `DeviceControl` (cddl 1.4.0, `pool/device-control/v1`): the app's pause / resume / "Remove this device" and, since
+/// 1.4.0 (T-364), the contributor's model pick, signed by the device's current key and sent to
+/// `POST /v1/devices/{id}/control`. `ts` within ±60 s at the server, `nonce` single use.
+///
+/// `models` is inside the signed claims and present exactly on `set_models`: `None` = the key is absent (every other
+/// action), `Some(None)` = clear the pick (CBOR null), `Some(Some(ids))` = 1-16 model ids. The pick can only narrow
+/// what the server already allows this device.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeviceControl {
     pub device_id: String,
     pub action: String,
     pub ts: u64,
     pub nonce: [u8; 16],
+    pub models: Option<Option<Vec<String>>>,
 }
 
 impl DeviceControl {
     pub fn to_value(&self) -> Value {
-        MapBuilder::new(t::DEVICE_CONTROL)
+        let b = MapBuilder::new(t::DEVICE_CONTROL)
             .text("device_id", &self.device_id)
             .text("action", &self.action)
             .uint("ts", self.ts)
-            .bytes("nonce", &self.nonce)
-            .build()
+            .bytes("nonce", &self.nonce);
+        match &self.models {
+            None => b.build(),
+            Some(None) => b.value("models", Value::Null).build(),
+            Some(Some(ids)) => b.value("models", Value::Array(ids.iter().map(|m| Value::Text(m.clone())).collect())).build(),
+        }
     }
     pub fn from_value(v: &Value) -> Result<Self, Error> {
-        let r = MapReader::new(v, &["type", "device_id", "action", "ts", "nonce"], &[])?;
+        let r = MapReader::new(v, &["type", "device_id", "action", "ts", "nonce"], &["models"])?;
         r.expect_type(t::DEVICE_CONTROL)?;
-        Ok(Self {
-            device_id: uuid(&r, "device_id")?,
-            action: one_of(r.text("action")?, &DEVICE_CONTROL_ACTIONS, "bad action")?,
-            ts: r.uint("ts")?,
-            nonce: r.bytes_n("nonce")?,
-        })
+        let action = one_of(r.text("action")?, &DEVICE_CONTROL_ACTIONS, "bad action")?;
+        let models = match r.get("models") {
+            None => None,
+            Some(Value::Null) => Some(None),
+            Some(Value::Array(a)) => {
+                let ids: Vec<String> = a.iter().map(as_text).collect::<Result<_, _>>()?;
+                if ids.is_empty() || ids.len() > MAX_PICKED_MODELS || !ids.iter().all(|m| is_model_id(m)) {
+                    return Err(Error::Malformed("bad model pick"));
+                }
+                Some(Some(ids))
+            }
+            Some(_) => return Err(Error::Malformed("models must be a list or null")),
+        };
+        if (action == "set_models") != models.is_some() {
+            return Err(Error::Malformed("models present exactly on set_models"));
+        }
+        Ok(Self { device_id: uuid(&r, "device_id")?, action, ts: r.uint("ts")?, nonce: r.bytes_n("nonce")?, models })
     }
 }
 
@@ -1289,7 +1321,7 @@ mod tests {
     fn m9_device_objects_are_exact_closed_maps() {
         let id = uuid4();
         // DeviceControl: exactly {type, device_id, action, ts, nonce}, deterministic, unknown action refused
-        let dc = DeviceControl { device_id: id.clone(), action: "pause".into(), ts: 1_700_000_000_000, nonce: [9; 16] };
+        let dc = DeviceControl { device_id: id.clone(), action: "pause".into(), ts: 1_700_000_000_000, nonce: [9; 16], models: None };
         let bytes = cbor::encode(&dc.to_value());
         let v = cbor::decode_deterministic(&bytes).unwrap();
         assert_eq!(DeviceControl::from_value(&v).unwrap(), dc);
@@ -1301,6 +1333,34 @@ mod tests {
         let extra =
             MapBuilder::new(t::DEVICE_CONTROL).text("device_id", &id).text("action", "pause").uint("ts", 1).bytes("nonce", &[0; 16]).uint("x", 1).build();
         assert!(DeviceControl::from_value(&extra).is_err());
+        // 1.4.0 set_models: the pick is inside the signed map, present exactly on that action, a list of 1-16 ids or null
+        let pick = DeviceControl {
+            device_id: id.clone(),
+            action: "set_models".into(),
+            ts: 1,
+            nonce: [1; 16],
+            models: Some(Some(vec!["bge-m3".into(), "whisper-large-v3".into()])),
+        };
+        let v = cbor::decode_deterministic(&cbor::encode(&pick.to_value())).unwrap();
+        assert_eq!(DeviceControl::from_value(&v).unwrap(), pick);
+        let Value::Map(m) = &v else { panic!() };
+        assert!(m.iter().any(|(k, _)| k.as_text() == Some("models")));
+        let clear = DeviceControl { models: Some(None), ..pick.clone() };
+        let v = cbor::decode_deterministic(&cbor::encode(&clear.to_value())).unwrap();
+        assert_eq!(DeviceControl::from_value(&v).unwrap(), clear);
+        let with = |action: &str, models: Value| {
+            MapBuilder::new(t::DEVICE_CONTROL).text("device_id", &id).text("action", action).uint("ts", 1).bytes("nonce", &[0; 16]).value("models", models).build()
+        };
+        let texts = |n: usize| Value::Array((0..n).map(|i| Value::Text(format!("m{i}"))).collect());
+        assert!(DeviceControl::from_value(&with("pause", texts(1))).is_err(), "models only on set_models");
+        assert!(DeviceControl::from_value(&with("set_models", texts(0))).is_err(), "empty pick");
+        assert!(DeviceControl::from_value(&with("set_models", texts(17))).is_err(), "more than 16");
+        assert!(DeviceControl::from_value(&with("set_models", texts(16))).is_ok());
+        assert!(DeviceControl::from_value(&with("set_models", Value::Array(vec![Value::Text("../x".into())]))).is_err(), "not a model id");
+        assert!(DeviceControl::from_value(&with("set_models", Value::Bool(true))).is_err());
+        let no_models = MapBuilder::new(t::DEVICE_CONTROL).text("device_id", &id).text("action", "set_models").uint("ts", 1).bytes("nonce", &[0; 16]).build();
+        assert!(DeviceControl::from_value(&no_models).is_err(), "set_models without models");
+        assert!(is_model_id("whisper-large-v3") && is_model_id("org/model_1.5") && !is_model_id("") && !is_model_id("-x") && !is_model_id(&"a".repeat(129)));
         // RecoveryProof
         let rp = RecoveryProof { case_id: uuid4(), account_id: uuid4(), challenge: [3; 32], ts: 5 };
         assert_eq!(RecoveryProof::from_value(&rp.to_value()).unwrap(), rp);

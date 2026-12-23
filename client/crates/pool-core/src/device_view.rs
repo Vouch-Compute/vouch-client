@@ -58,6 +58,10 @@ pub fn for_app(v: &Value) -> Value {
     if let Some(r) = v.get("reliability").and_then(reliability_for_app) {
         out.insert("reliability".into(), r);
     }
+    // 3.14.0 (T-364): the model choice, model ids and flags only
+    if let Some(m) = v.get("models").and_then(crate::model_pick::view_for_app) {
+        out.insert("models".into(), m);
+    }
     Value::Object(out)
 }
 

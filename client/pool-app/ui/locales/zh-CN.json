@@ -594,6 +594,35 @@
       "confirmLabel": "输入 {word} 以确认"
     }
   },
+  "models": {
+    "title": "模型",
+    "sub": "在允许这台电脑运行的模型中，选择它要运行哪些。",
+    "unavailable": "当这台电脑已注册且可以连接到服务器时，模型列表会显示在这里。",
+    "none": "目前还没有允许这台电脑硬件运行的模型。",
+    "managed": "这台电脑上的模型由 Vouch Compute 管理。",
+    "toggleLabel": "运行 {model}",
+    "state": {
+      "serving": "运行中",
+      "testing": "正在测试您的设备",
+      "waiting": "等待测试",
+      "off": "已关闭",
+      "notAllowed": "此硬件不允许运行"
+    },
+    "testNote": "您开启的模型会先在这台电脑上进行约 20 分钟的测试。测试通过后它才会带来收益，测试本身不计报酬。",
+    "allNote": "开启所有模型后，新增的、允许这台电脑运行的模型会自动加入。",
+    "lastOne": "请至少保持一个模型开启。",
+    "changesLeft": "{n, plural, =0 {今天不能再更改了。} other {今天最多还能更改 # 次。}}",
+    "limitNote": "{max, plural, other {您每天最多可以更改 # 次模型。}}",
+    "save": "保存模型",
+    "undo": "撤销更改",
+    "saving": "正在保存…",
+    "saved": "模型已保存。新添加的模型会先经过测试，然后才会带来收益。",
+    "error": {
+      "rateLimited": "您今天更改模型的次数过多。请明天再试。",
+      "managed": "这台电脑上的模型由 Vouch Compute 管理，因此无法在这里更改。",
+      "notAvailable": "其中一些模型已不再允许这台电脑运行。列表已刷新。"
+    }
+  },
   "toast": {
     "settingsSaved": "设置已保存",
     "saved": "已保存",

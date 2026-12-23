@@ -203,6 +203,56 @@ async fn device_control_and_self_revoke_wipe() {
     assert!(v.problems.lock().unwrap().is_empty(), "{:?}", v.problems.lock().unwrap());
 }
 
+/// T-364: the model pick is a device-key-signed `DeviceControl set_models` whose `models` sit inside the signed map. The
+/// server's pick (`DeviceView.models.selected`) is kept as the local allow list; refusals come back as codes the app
+/// translates, and "Remove this device" forgets the pick.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn model_pick_is_signed_and_kept() {
+    let data = tempfile::tempdir().unwrap();
+    let (v, agent) = enrolled(data.path()).await;
+    *v.models_view.lock().unwrap() = json!({"available": ["bge-m3", "whisper-large-v3"], "selected": null, "serving": ["bge-m3"],
+        "benchmarking": [], "managed": false, "rate": 0.5});
+    let d = agent.device_view().await.unwrap();
+    assert_eq!(d["models"]["available"], json!(["bge-m3", "whisper-large-v3"]));
+    assert!(d["models"].get("rate").is_none(), "closed view: {d}");
+    assert_eq!(d["models"]["changes_left"], 4);
+
+    // a pick: signed (the mock checks the exact map), saved, applied to downloads
+    let r = agent.set_models(Some(vec!["whisper-large-v3".into()])).await.unwrap();
+    assert_eq!(r, json!({"done": true, "changes_left": 3}));
+    assert_eq!(v.model_picks.lock().unwrap().last().unwrap(), &Some(vec!["whisper-large-v3".to_string()]));
+    assert_eq!(agent.state_snapshot().model_pick, Some(vec!["whisper-large-v3".to_string()]));
+    // invalid picks never reach the server
+    assert!(agent.set_models(Some(vec![])).await.is_err());
+    assert!(agent.set_models(Some(vec!["../x".into()])).await.is_err());
+    assert!(agent.device_control("set_models").await.is_err(), "no model list on the generic path");
+    // clearing the pick (every allowed model) sends null
+    assert_eq!(agent.set_models(None).await.unwrap()["done"], true);
+    assert_eq!(v.model_picks.lock().unwrap().last().unwrap(), &None);
+    assert_eq!(agent.state_snapshot().model_pick, None);
+
+    // a pick changed on the web is taken from the server's view
+    v.models_view.lock().unwrap()["selected"] = json!(["bge-m3"]);
+    agent.device_view().await.unwrap();
+    assert_eq!(agent.state_snapshot().model_pick, Some(vec!["bge-m3".to_string()]));
+
+    // the server's limit: 4 changes (this mock counts every accepted pick), then 429 -> 0 left until a change succeeds
+    agent.set_models(Some(vec!["bge-m3".into(), "whisper-large-v3".into()])).await.unwrap();
+    agent.set_models(Some(vec!["bge-m3".into()])).await.unwrap();
+    let r = agent.set_models(Some(vec!["whisper-large-v3".into()])).await.unwrap();
+    assert_eq!((r["done"].clone(), r["code"].clone(), r["changes_left"].clone()), (json!(false), json!("rate_limited"), json!(0)));
+    assert_eq!(agent.state_snapshot().model_pick, Some(vec!["bge-m3".to_string()]), "a refused pick changes nothing");
+    // an owner node: managed by Vouch Compute
+    v.models_managed.store(true, Ordering::SeqCst);
+    assert_eq!(agent.set_models(None).await.unwrap()["code"], "managed");
+
+    // "Remove this device" forgets the pick
+    agent.device_control("self_revoke").await.unwrap();
+    let st = agent.state_snapshot();
+    assert!(st.model_pick.is_none() && st.model_changes_ms.is_empty() && st.model_limited_ms.is_none());
+    assert!(v.problems.lock().unwrap().is_empty(), "{:?}", v.problems.lock().unwrap());
+}
+
 /// The weekly report runs on the persisted schedule, so it survives restarts, and never without consent.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn weekly_hw_report_survives_restart_and_needs_consent() {

@@ -594,6 +594,35 @@
       "confirmLabel": "Digite {word} para confirmar"
     }
   },
+  "models": {
+    "title": "Modelos",
+    "sub": "Escolha quais modelos, entre os permitidos para este computador, ele deve executar.",
+    "unavailable": "A lista de modelos aparece aqui quando este computador está registrado e o servidor pode ser contatado.",
+    "none": "Ainda não há modelos permitidos para o hardware deste computador.",
+    "managed": "O Vouch Compute gerencia os modelos deste computador.",
+    "toggleLabel": "Executar {model}",
+    "state": {
+      "serving": "Em serviço",
+      "testing": "Testando seu dispositivo",
+      "waiting": "Aguardando o teste",
+      "off": "Desativado",
+      "notAllowed": "Não permitido neste hardware"
+    },
+    "testNote": "Quando você ativa um modelo, ele primeiro executa um teste de cerca de 20 minutos neste computador. Ele só gera ganhos depois que o teste é aprovado, e o teste não é pago.",
+    "allNote": "Com todos os modelos ativados, os novos modelos permitidos para este computador são adicionados automaticamente.",
+    "lastOne": "Mantenha pelo menos um modelo ativado.",
+    "changesLeft": "{n, plural, =0 {Não há mais alterações hoje.} one {Resta no máximo # alteração hoje.} other {Restam no máximo # alterações hoje.}}",
+    "limitNote": "{max, plural, one {Você pode alterar seus modelos até # vez por dia.} other {Você pode alterar seus modelos até # vezes por dia.}}",
+    "save": "Salvar modelos",
+    "undo": "Desfazer alterações",
+    "saving": "Salvando…",
+    "saved": "Modelos salvos. Um modelo recém-adicionado é testado antes de gerar ganhos.",
+    "error": {
+      "rateLimited": "Você alterou seus modelos vezes demais hoje. Tente novamente amanhã.",
+      "managed": "O Vouch Compute gerencia os modelos deste computador, então eles não podem ser alterados aqui.",
+      "notAvailable": "Alguns destes modelos não são mais permitidos para este computador. A lista foi atualizada."
+    }
+  },
   "toast": {
     "settingsSaved": "Configurações salvas",
     "saved": "Salvo",

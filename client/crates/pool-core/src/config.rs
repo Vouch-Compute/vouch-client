@@ -203,6 +203,12 @@ pub struct State {
     /// Why enrollment of this unregistered computer stopped: "cancelled" (the user) or the server's refusal code. At
     /// start the agent then shows that instead of registering on its own. `None`: resume at start.
     pub enroll_stop: Option<String>,
+    /// T-364: the contributor's model pick as last confirmed by the server (`None` = no pick). A local allow list for
+    /// downloads and benchmarks; the server enforces the same pick. Cleared by "Remove this device".
+    pub model_pick: Option<Vec<String>>,
+    /// When this app changed the pick (ms, the last 24 h only), and when the server last refused a change as too often.
+    pub model_changes_ms: Vec<u64>,
+    pub model_limited_ms: Option<u64>,
 }
 
 /// The consent the user gave (or refused) in the app, with the exact text version shown.

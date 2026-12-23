@@ -3,6 +3,11 @@
 //! the runner at load. Allowed formats: safetensors, gguf, onnx, ct2. Pickle, `.pt`, code and `.bin` are never
 //! loaded, except `model.bin` in a ct2 bundle with a valid CTranslate2 header.
 //! Layout: `<data>/models/<model_hash hex>/{manifest.cose, <files...>}`. LRU eviction by size cap.
+//!
+//! T-364: the contributor's model pick is a local allow list (`None` = no pick, every model the server hints). A model
+//! outside it is never downloaded, never indexed and never benchmarked; the server enforces the same pick on its side.
+//! A released model (`ModelRelease`, or a model the contributor turned off) leaves the index at once, so it is no longer
+//! announced in `cached_models`; its files are deleted by [`Registry::sweep_released`] once no job or benchmark runs.
 
 use std::collections::HashMap;
 use std::io::Write;
@@ -28,6 +33,10 @@ pub struct Registry {
     index: Mutex<HashMap<[u8; 32], CachedModel>>,
     /// Bundles being downloaded now (one download per model hash; a benchmark offer waits for it).
     downloading: Mutex<std::collections::HashSet<[u8; 32]>>,
+    /// The contributor's model pick (model ids); `None` = no pick.
+    pick: Mutex<Option<std::collections::BTreeSet<String>>>,
+    /// Bundle directories released but not deleted yet (a running job may still read them).
+    released: Mutex<Vec<PathBuf>>,
 }
 
 /// A bundle file may take this long per byte at the slowest (128 KiB/s), and at least 2 minutes. The agent's shared
@@ -79,7 +88,71 @@ fn dir_size(p: &Path) -> u64 {
 impl Registry {
     pub fn new(root: PathBuf, cap_gb: u32) -> Self {
         let _ = std::fs::create_dir_all(&root);
-        Self { root, cap_bytes: u64::from(cap_gb) << 30, index: Mutex::new(HashMap::new()), downloading: Mutex::new(Default::default()) }
+        Self {
+            root,
+            cap_bytes: u64::from(cap_gb) << 30,
+            index: Mutex::new(HashMap::new()),
+            downloading: Mutex::new(Default::default()),
+            pick: Mutex::new(None),
+            released: Mutex::new(Vec::new()),
+        }
+    }
+
+    /// Set the contributor's pick (`None` = no pick). Cached models outside it are released; returns their ids.
+    pub fn set_pick(&self, pick: Option<&[String]>) -> Vec<String> {
+        *self.pick.lock().unwrap() = pick.map(|p| p.iter().cloned().collect());
+        let unpicked: std::collections::BTreeSet<String> =
+            self.index.lock().unwrap().values().map(|m| m.manifest.model_id.clone()).filter(|id| !self.allows(id)).collect();
+        unpicked.into_iter().filter(|id| self.release(id)).collect()
+    }
+
+    /// The pick as set (`None` = no pick).
+    pub fn pick(&self) -> Option<Vec<String>> {
+        self.pick.lock().unwrap().as_ref().map(|p| p.iter().cloned().collect())
+    }
+
+    /// May this model be downloaded and served under the contributor's pick?
+    pub fn allows(&self, model_id: &str) -> bool {
+        self.pick.lock().unwrap().as_ref().is_none_or(|p| p.contains(model_id))
+    }
+
+    /// Stop announcing every cached bundle of `model_id` and queue its files for deletion ([`Self::sweep_released`]).
+    /// `true` when something was cached.
+    pub fn release(&self, model_id: &str) -> bool {
+        let mut idx = self.index.lock().unwrap();
+        let hashes: Vec<[u8; 32]> = idx.values().filter(|m| m.manifest.model_id == model_id).map(|m| m.model_hash).collect();
+        let mut rel = self.released.lock().unwrap();
+        for h in &hashes {
+            if let Some(m) = idx.remove(h) {
+                tracing::info!("model {model_id} released ({})", m.dir.display());
+                rel.push(m.dir);
+            }
+        }
+        !hashes.is_empty()
+    }
+
+    /// Delete the files of released models. Call it only while no job or benchmark runs; a directory that cannot be
+    /// deleted yet stays queued. Returns how many were deleted.
+    pub fn sweep_released(&self) -> usize {
+        let dirs = std::mem::take(&mut *self.released.lock().unwrap());
+        let mut done = 0;
+        let mut keep = Vec::new();
+        for d in dirs {
+            // a re-download of the same bundle may have taken the directory again: never delete an indexed one
+            if self.index.lock().unwrap().values().any(|m| m.dir == d) {
+                continue;
+            }
+            match std::fs::remove_dir_all(&d) {
+                Ok(()) => done += 1,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => done += 1,
+                Err(e) => {
+                    tracing::warn!("released model {} not deleted yet: {e}", d.display());
+                    keep.push(d);
+                }
+            }
+        }
+        self.released.lock().unwrap().extend(keep);
+        done
     }
 
     /// Re-index cached models whose manifest still verifies under the current KeySet.
@@ -92,6 +165,11 @@ impl Registry {
                 let Ok(cose) = std::fs::read(dir.join("manifest.cose")) else { continue };
                 match ks.verify_manifest(&cose, now_ms()) {
                     Ok((manifest, hash)) if dir.file_name().and_then(|n| n.to_str()) == Some(&hex::encode(hash)) => {
+                        if !self.allows(&manifest.model_id) {
+                            tracing::info!("deleting cached model {} that is not in this device's model pick", manifest.model_id);
+                            let _ = std::fs::remove_dir_all(&dir);
+                            continue;
+                        }
                         idx.insert(hash, CachedModel { manifest, manifest_cose: cose, model_hash: hash, dir });
                     }
                     _ => {
@@ -139,6 +217,9 @@ impl Registry {
         hint: &pb::ModelHint,
         ks: &TrustedKeySet,
     ) -> anyhow::Result<[u8; 32]> {
+        if !self.allows(&hint.model_id) {
+            anyhow::bail!("not in this device's model pick");
+        }
         let murl = if hint.manifest_url.starts_with('/') {
             format!("{engine_http}{}", hint.manifest_url)
         } else if hint.manifest_url.is_empty() {
@@ -222,6 +303,11 @@ impl Registry {
         if let Err(e) = rename_dir_with_retry(&staging, &dir).await {
             let _ = std::fs::remove_dir_all(&staging);
             return Err(e.into());
+        }
+        // the contributor may have turned the model off during the download
+        if !self.allows(&manifest.model_id) {
+            let _ = std::fs::remove_dir_all(&dir);
+            anyhow::bail!("not in this device's model pick");
         }
         self.index.lock().unwrap().insert(hash, CachedModel { manifest, manifest_cose: cose, model_hash: hash, dir });
         Ok(hash)
@@ -329,5 +415,55 @@ mod tests {
         assert!(r.get(&fx.model_hash).is_some());
         assert_eq!(r.cached().len(), 1);
         assert!(!bad.exists(), "forged manifest removed from cache");
+    }
+
+    /// T-364: the contributor's pick. An unpicked model leaves the index at once (not announced), its files go at the
+    /// next sweep, it is not re-indexed after a restart, and no hint downloads it; clearing the pick allows it again.
+    #[tokio::test]
+    async fn model_pick_and_release() {
+        let fx = pool_runner::testutil::bundle_fixture(&[("model.safetensors", b"w".to_vec())]);
+        let root = tempfile::tempdir().unwrap();
+        let ks = pool_proto::trust::verify_keyset(&fx.keyset, &fx.vault.roots(), 0).unwrap();
+        let id = fx.manifest.model_id.clone();
+        let dir = root.path().join(hex::encode(fx.model_hash));
+        let cache = || {
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("manifest.cose"), &fx.manifest_cose).unwrap();
+        };
+        cache();
+        let r = Registry::new(root.path().to_path_buf(), 1);
+        r.load_index(&ks);
+        assert!(r.allows(&id) && r.pick().is_none());
+        assert_eq!(r.cached().len(), 1);
+
+        // a pick without this model: released (not announced), files kept until the sweep
+        assert_eq!(r.set_pick(Some(&["other-model".to_string()])), vec![id.clone()]);
+        assert!(!r.allows(&id) && r.allows("other-model"));
+        assert!(r.cached().is_empty() && r.get(&fx.model_hash).is_none());
+        assert!(dir.exists(), "a running job may still read it");
+        assert_eq!(r.sweep_released(), 1);
+        assert!(!dir.exists());
+        assert_eq!(r.sweep_released(), 0, "nothing queued twice");
+
+        // a hint for an unpicked model downloads nothing (refused before any request)
+        let hint = pb::ModelHint { model_id: id.clone(), version: fx.manifest.version.clone(), manifest_url: String::new() };
+        let e = r.ensure(&reqwest::Client::new(), "http://127.0.0.1:9", &hint, &ks).await.unwrap_err();
+        assert!(e.to_string().contains("model pick"), "{e}");
+
+        // an unpicked bundle left on disk is deleted at the next start instead of being announced
+        cache();
+        r.load_index(&ks);
+        assert!(r.cached().is_empty() && !dir.exists());
+
+        // clearing the pick allows every model again
+        assert!(r.set_pick(None).is_empty());
+        cache();
+        r.load_index(&ks);
+        assert_eq!(r.cached().len(), 1);
+        // ModelRelease for a model that is not cached changes nothing
+        assert!(!r.release("not-cached"));
+        assert!(r.release(&id) && r.cached().is_empty());
+        r.sweep_released();
+        assert!(!dir.exists());
     }
 }

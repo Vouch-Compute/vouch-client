@@ -53,6 +53,11 @@ pub struct V {
     pub challenge_delay_ms: std::sync::atomic::AtomicU64,
     /// A delay before `POST /v1/devices` registers (a slow answer to the registration itself).
     pub register_delay_ms: std::sync::atomic::AtomicU64,
+    /// T-364: every accepted `set_models` pick, and what `GET /v1/devices/{id}` returns as `models`.
+    pub model_picks: Mutex<Vec<Option<Vec<String>>>>,
+    pub models_view: Mutex<J>,
+    /// `set_models` answers `409 conflict` (an owner node).
+    pub models_managed: std::sync::atomic::AtomicBool,
 }
 
 impl V {
@@ -222,8 +227,10 @@ async fn control(State(v): State<Arc<V>>, Path(id): Path<String>, Json(b): Json<
             return err(422, "signature_invalid");
         }
     };
-    // exact closed map, deterministic (parse_sign1 already refused non-deterministic CBOR)
-    if map_keys(&c) != ["action", "device_id", "nonce", "ts", "type"] {
+    // exact closed map, deterministic (parse_sign1 already refused non-deterministic CBOR); `models` exactly on set_models
+    let set_models = map_keys(&c).contains(&"models".to_string());
+    let want: &[&str] = if set_models { &["action", "device_id", "models", "nonce", "ts", "type"] } else { &["action", "device_id", "nonce", "ts", "type"] };
+    if map_keys(&c) != want {
         v.problem(format!("DeviceControl keys {:?}", map_keys(&c)));
     }
     let ok = pool_proto::objects::DeviceControl::from_value(&c);
@@ -240,11 +247,35 @@ async fn control(State(v): State<Arc<V>>, Path(id): Path<String>, Json(b): Json<
     if !v.control_nonces.lock().unwrap().insert(dc.nonce.to_vec()) {
         return err(409, "nonce_used"); // replay
     }
+    if dc.action == "set_models" {
+        // vault: 409 on an owner node, 429 after 4 changes a day (the nonce is spent either way here)
+        if v.models_managed.load(Ordering::SeqCst) {
+            return err(409, "conflict");
+        }
+        if v.model_picks.lock().unwrap().len() >= 4 {
+            return err(429, "rate_limited");
+        }
+        let pick = dc.models.clone().unwrap_or_default();
+        v.model_picks.lock().unwrap().push(pick.clone());
+        v.models_view.lock().unwrap()["selected"] = json!(pick);
+    }
     v.controls.lock().unwrap().push((dc.action.clone(), raw));
     if dc.action == "self_revoke" {
         v.devices.lock().unwrap().remove(&id);
     }
     StatusCode::NO_CONTENT.into_response()
+}
+
+async fn get_device(State(v): State<Arc<V>>, Path(id): Path<String>) -> axum::response::Response {
+    if !v.devices.lock().unwrap().contains_key(&id) {
+        return err(404, "not_found");
+    }
+    let models = v.models_view.lock().unwrap().clone();
+    let mut d = json!({"device_id": id, "name": "PC", "status": "active", "tier": "probation", "connection": "online"});
+    if !models.is_null() {
+        d["models"] = models;
+    }
+    Json(d).into_response()
 }
 
 async fn hw_ids(State(v): State<Arc<V>>, Path(id): Path<String>, Json(b): Json<J>) -> axum::response::Response {
@@ -313,6 +344,7 @@ pub async fn spawn_vault() -> (Arc<V>, String) {
         .route("/v1/devices/enrollment-challenges", post(challenge))
         .route("/v1/devices", post(register).get(list_devices))
         .route("/v1/devices/{id}/control", post(control))
+        .route("/v1/devices/{id}", get(get_device))
         .route("/v1/devices/{id}/hw-ids", post(hw_ids))
         .route("/v1/devices/{id}/key-rotations", post(rotate))
         .route("/v1/auth/recovery-cases/{case}/device-proof", post(recovery_proof))

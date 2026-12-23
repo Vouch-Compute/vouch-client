@@ -97,6 +97,8 @@ pub struct Agent {
     enroll_gen: watch::Sender<u64>,
     /// One enrollment at a time, so a retry never registers this computer twice.
     enroll_lock: tokio::sync::Mutex<()>,
+    /// T-364: when the session last re-read the model pick from the server (rate limit for [`Agent::resync_model_pick`]).
+    pick_resync_ms: Mutex<u64>,
 }
 
 /// The time limit of the enrollment steps before the registration request (refresh, device list, challenge,
@@ -200,6 +202,8 @@ impl Agent {
             .user_agent(concat!("vouch-core/", env!("CARGO_PKG_VERSION")))
             .build()?;
         let registry = Arc::new(Registry::new(data_dir.join("models"), cfg.model_cache_gb));
+        // T-364: the last pick the server confirmed limits downloads and benchmarks from the first session on
+        registry.set_pick(state.model_pick.as_deref());
         // Windows: a job's read access to its directories ends with the job; remove any that a crash left behind
         if cfg!(windows) {
             let mut dirs: Vec<PathBuf> =
@@ -252,6 +256,7 @@ impl Agent {
             sim_idle_s,
             enroll_gen: watch::channel(0u64).0,
             enroll_lock: tokio::sync::Mutex::new(()),
+            pick_resync_ms: Mutex::new(0),
         }))
     }
 
@@ -410,6 +415,17 @@ impl Agent {
                                         if let Some(a) = me.upgrade() {
                                             a.record_performance(u);
                                         }
+                                    })
+                                },
+                                resync_pick: {
+                                    let me = Arc::downgrade(&self);
+                                    Arc::new(move || {
+                                        let me = me.clone();
+                                        Box::pin(async move {
+                                            if let Some(a) = me.upgrade() {
+                                                a.resync_model_pick().await;
+                                            }
+                                        })
                                     })
                                 },
                             });
@@ -1036,6 +1052,9 @@ impl Agent {
 
     /// "Pause on the server" / "Resume" / "Remove this device" from the app (no web session needed).
     pub async fn device_control(&self, action: &str) -> anyhow::Result<Value> {
+        if action == "set_models" {
+            anyhow::bail!("set_models carries a model list: use set_models");
+        }
         let (device_id, cose) = self.device_control_cose(action)?;
         match self.vault.device_control(&device_id, &cose).await {
             Ok(()) => {}
@@ -1072,8 +1091,12 @@ impl Agent {
             st.software_key = false;
             st.benchmark = None;
             st.performance.clear();
+            st.model_pick = None;
+            st.model_changes_ms.clear();
+            st.model_limited_ms = None;
         }
         self.save();
+        self.registry.set_pick(None);
         let fresh = identity::load_or_create(&self.data_dir, self.cfg.prefer_tpm, None)?;
         *self.key.write().unwrap() = fresh;
         self.stop_tx.send_modify(|n| *n += 1);
@@ -1194,7 +1217,93 @@ impl Agent {
     /// reliability tier is shown as the server sent it and is never stored or computed here.
     pub async fn device_view(&self) -> anyhow::Result<Value> {
         let id = self.device_id().ok_or_else(|| anyhow::anyhow!("device not enrolled"))?;
-        Ok(crate::device_view::for_app(&self.vault.device(&self.access_token().await?, &id).await?))
+        let mut v = crate::device_view::for_app(&self.vault.device(&self.access_token().await?, &id).await?);
+        // T-364: the server's pick is the truth (it may have changed on the web); the count of changes left is local
+        if let Some(pick) = v.get("models").and_then(crate::model_pick::selected) {
+            self.apply_model_pick(pick);
+        }
+        if let Some(m) = v.get_mut("models").and_then(Value::as_object_mut) {
+            m.insert("changes_left".into(), json!(self.model_changes_left()));
+        }
+        Ok(v)
+    }
+
+    // ------------------------------------------------------------------ model pick (T-364)
+
+    /// Changes of the model pick left today as far as this app knows ([`crate::model_pick::changes_left`]).
+    pub fn model_changes_left(&self) -> usize {
+        let st = self.state.lock().unwrap();
+        crate::model_pick::changes_left(&st.model_changes_ms, st.model_limited_ms, now_ms())
+    }
+
+    /// Keep the pick the server confirmed: saved, and applied to downloads and benchmarks at once. Cached models outside
+    /// it stop being announced; the session deletes their files once nothing runs.
+    pub fn apply_model_pick(&self, pick: Option<Vec<String>>) {
+        let changed = {
+            let mut st = self.state.lock().unwrap();
+            let changed = st.model_pick != pick;
+            st.model_pick = pick.clone();
+            changed
+        };
+        if changed {
+            self.save();
+        }
+        if changed || self.registry.pick() != pick {
+            let released = self.registry.set_pick(pick.as_deref());
+            if !released.is_empty() {
+                tracing::info!("models turned off on this device: {released:?}");
+            }
+        }
+    }
+
+    /// Re-read the pick from the server (the session asks when the server hints or benchmarks a model outside the local
+    /// pick). At most once a minute, bounded to 10 s; nothing changes when the server cannot be asked.
+    pub async fn resync_model_pick(&self) {
+        {
+            let mut last = self.pick_resync_ms.lock().unwrap();
+            if now_ms().saturating_sub(*last) < 60_000 {
+                return;
+            }
+            *last = now_ms();
+        }
+        match tokio::time::timeout(Duration::from_secs(10), self.device_view()).await {
+            Ok(Ok(_)) => {}
+            Ok(Err(e)) => tracing::warn!("model pick not refreshed: {e}"),
+            Err(_) => tracing::warn!("model pick not refreshed: no answer in 10 s"),
+        }
+    }
+
+    /// The contributor's new pick (`None` = every model allowed on this hardware, new ones included), sent as a
+    /// device-key-signed `DeviceControl set_models`. The answer says what happened in words the app translates:
+    /// `{done: true, changes_left}` or `{done: false, code: "rate_limited" | "managed" | "not_available", models}`.
+    pub async fn set_models(&self, models: Option<Vec<String>>) -> anyhow::Result<Value> {
+        let pick = crate::model_pick::normalize(models).map_err(|e| anyhow::anyhow!(e))?;
+        let device_id = self.device_id().ok_or_else(|| anyhow::anyhow!("this computer is not registered"))?;
+        let cose = sign_device_control_with(self.key().as_ref(), &device_id, "set_models", Some(pick.clone()))?;
+        if let Err(e) = self.vault.device_control(&device_id, &cose).await {
+            let Some(v) = e.downcast_ref::<VaultError>() else { return Err(e) };
+            let code = match (v.status, v.code.as_str()) {
+                (429, _) | (_, "rate_limited") => {
+                    self.state.lock().unwrap().model_limited_ms = Some(now_ms());
+                    self.save();
+                    "rate_limited"
+                }
+                (409, "conflict") => "managed",
+                (422, _) => "not_available",
+                _ => return Err(e),
+            };
+            let models = v.details.get("models").cloned().unwrap_or(Value::Null);
+            return Ok(json!({ "done": false, "code": code, "models": models, "changes_left": self.model_changes_left() }));
+        }
+        {
+            let mut st = self.state.lock().unwrap();
+            let now = now_ms();
+            crate::model_pick::prune(&mut st.model_changes_ms, now);
+            st.model_changes_ms.push(now);
+        }
+        self.save();
+        self.apply_model_pick(pick);
+        Ok(json!({ "done": true, "changes_left": self.model_changes_left() }))
     }
 
     /// Leases whose proof nonces are still remembered (the soak test checks it stays bounded).
@@ -1271,9 +1380,14 @@ impl Agent {
 /// web shows it. Whitespace is ignored.
 /// A COSE-signed `DeviceControl` (fresh 16-byte nonce, current server time) for `device_id`.
 pub fn sign_device_control(key: &dyn DeviceKey, device_id: &str, action: &str) -> anyhow::Result<Vec<u8>> {
+    sign_device_control_with(key, device_id, action, None)
+}
+
+/// [`sign_device_control`] with the `models` claim (`Some` exactly on `set_models`, T-364).
+pub fn sign_device_control_with(key: &dyn DeviceKey, device_id: &str, action: &str, models: Option<Option<Vec<String>>>) -> anyhow::Result<Vec<u8>> {
     let mut nonce = [0u8; 16];
     rand_core::OsRng.fill_bytes(&mut nonce);
-    let c = pool_proto::objects::DeviceControl { device_id: device_id.to_string(), action: action.into(), ts: crate::clock::server_now_ms(), nonce };
+    let c = pool_proto::objects::DeviceControl { device_id: device_id.to_string(), action: action.into(), ts: crate::clock::server_now_ms(), nonce, models };
     pool_proto::objects::DeviceControl::from_value(&c.to_value()).map_err(|e| anyhow::anyhow!("{e}"))?;
     pool_proto::cose::sign1(&c.to_value(), key).map_err(|e| anyhow::anyhow!("{e}"))
 }

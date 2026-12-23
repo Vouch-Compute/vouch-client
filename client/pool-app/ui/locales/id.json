@@ -594,6 +594,35 @@
       "confirmLabel": "Ketik {word} untuk mengonfirmasi"
     }
   },
+  "models": {
+    "title": "Model",
+    "sub": "Pilih model mana saja, dari yang diizinkan untuk komputer ini, yang dijalankannya.",
+    "unavailable": "Daftar model muncul di sini saat komputer ini terdaftar dan server bisa dihubungi.",
+    "none": "Belum ada model yang diizinkan untuk perangkat keras komputer ini.",
+    "managed": "Vouch Compute mengelola model di komputer ini.",
+    "toggleLabel": "Jalankan {model}",
+    "state": {
+      "serving": "Melayani",
+      "testing": "Menguji perangkat Anda",
+      "waiting": "Menunggu pengujian",
+      "off": "Mati",
+      "notAllowed": "Tidak diizinkan di perangkat keras ini"
+    },
+    "testNote": "Model yang Anda nyalakan terlebih dahulu menjalankan pengujian sekitar 20 menit di komputer ini. Model ini baru menghasilkan pendapatan setelah lulus pengujian, dan pengujian ini tidak dibayar.",
+    "allNote": "Jika semua model menyala, model baru yang diizinkan untuk komputer ini ditambahkan secara otomatis.",
+    "lastOne": "Biarkan setidaknya satu model tetap menyala.",
+    "changesLeft": "{n, plural, =0 {Tidak ada lagi perubahan hari ini.} other {Hari ini Anda masih bisa melakukan paling banyak # perubahan lagi.}}",
+    "limitNote": "{max, plural, other {Anda bisa mengubah model paling banyak # kali sehari.}}",
+    "save": "Simpan model",
+    "undo": "Batalkan perubahan",
+    "saving": "Menyimpan…",
+    "saved": "Model disimpan. Model yang baru ditambahkan diuji dulu sebelum menghasilkan pendapatan.",
+    "error": {
+      "rateLimited": "Anda terlalu sering mengubah model hari ini. Coba lagi besok.",
+      "managed": "Vouch Compute mengelola model di komputer ini, jadi model tidak bisa diubah di sini.",
+      "notAvailable": "Beberapa model ini tidak lagi diizinkan untuk komputer ini. Daftar telah diperbarui."
+    }
+  },
   "toast": {
     "settingsSaved": "Pengaturan disimpan",
     "saved": "Disimpan",

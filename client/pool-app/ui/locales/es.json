@@ -594,6 +594,35 @@
       "confirmLabel": "Escribe {word} para confirmar"
     }
   },
+  "models": {
+    "title": "Modelos",
+    "sub": "Elige qué modelos, de los permitidos para este equipo, debe ejecutar.",
+    "unavailable": "La lista de modelos aparece aquí cuando este equipo está registrado y se puede contactar con el servidor.",
+    "none": "Todavía no hay modelos permitidos para el hardware de este equipo.",
+    "managed": "Vouch Compute administra los modelos de este equipo.",
+    "toggleLabel": "Ejecutar {model}",
+    "state": {
+      "serving": "En servicio",
+      "testing": "Probando tu dispositivo",
+      "waiting": "Esperando su prueba",
+      "off": "Desactivado",
+      "notAllowed": "No permitido en este hardware"
+    },
+    "testNote": "Cuando activas un modelo, primero ejecuta una prueba de unos 20 minutos en este equipo. Solo genera ganancias después de superar la prueba, y la prueba no se paga.",
+    "allNote": "Con todos los modelos activados, los modelos nuevos permitidos para este equipo se añaden automáticamente.",
+    "lastOne": "Mantén al menos un modelo activado.",
+    "changesLeft": "{n, plural, =0 {No quedan más cambios por hoy.} one {Hoy te queda como máximo # cambio.} other {Hoy te quedan como máximo # cambios.}}",
+    "limitNote": "{max, plural, one {Puedes cambiar tus modelos hasta # vez al día.} other {Puedes cambiar tus modelos hasta # veces al día.}}",
+    "save": "Guardar modelos",
+    "undo": "Deshacer cambios",
+    "saving": "Guardando…",
+    "saved": "Modelos guardados. Un modelo recién añadido se prueba antes de generar ganancias.",
+    "error": {
+      "rateLimited": "Cambiaste tus modelos demasiadas veces hoy. Vuelve a intentarlo mañana.",
+      "managed": "Vouch Compute administra los modelos de este equipo, así que no se pueden cambiar aquí.",
+      "notAvailable": "Algunos de estos modelos ya no están permitidos para este equipo. La lista se actualizó."
+    }
+  },
   "toast": {
     "settingsSaved": "Ajustes guardados",
     "saved": "Guardado",

@@ -594,6 +594,35 @@
       "confirmLabel": "Geben Sie zur Bestätigung {word} ein"
     }
   },
+  "models": {
+    "title": "Modelle",
+    "sub": "Wählen Sie, welche der für diesen Computer zugelassenen Modelle er ausführt.",
+    "unavailable": "Die Modellliste erscheint hier, sobald dieser Computer registriert und der Server erreichbar ist.",
+    "none": "Für die Hardware dieses Computers sind noch keine Modelle zugelassen.",
+    "managed": "Vouch Compute verwaltet die Modelle auf diesem Computer.",
+    "toggleLabel": "{model} ausführen",
+    "state": {
+      "serving": "In Betrieb",
+      "testing": "Ihr Gerät wird getestet",
+      "waiting": "Wartet auf seinen Test",
+      "off": "Aus",
+      "notAllowed": "Auf dieser Hardware nicht zugelassen"
+    },
+    "testNote": "Ein Modell, das Sie einschalten, durchläuft zuerst einen etwa 20-minütigen Test auf diesem Computer. Es bringt erst Einnahmen, wenn der Test bestanden ist, und der Test wird nicht bezahlt.",
+    "allNote": "Wenn alle Modelle eingeschaltet sind, werden neue für diesen Computer zugelassene Modelle automatisch hinzugefügt.",
+    "lastOne": "Lassen Sie mindestens ein Modell eingeschaltet.",
+    "changesLeft": "{n, plural, =0 {Heute sind keine weiteren Änderungen möglich.} one {Heute ist noch höchstens # Änderung möglich.} other {Heute sind noch höchstens # Änderungen möglich.}}",
+    "limitNote": "{max, plural, one {Sie können Ihre Modelle bis zu #-mal am Tag ändern.} other {Sie können Ihre Modelle bis zu #-mal am Tag ändern.}}",
+    "save": "Modelle speichern",
+    "undo": "Änderungen verwerfen",
+    "saving": "Wird gespeichert…",
+    "saved": "Modelle gespeichert. Ein neu hinzugefügtes Modell wird getestet, bevor es Einnahmen bringt.",
+    "error": {
+      "rateLimited": "Sie haben Ihre Modelle heute zu oft geändert. Versuchen Sie es morgen erneut.",
+      "managed": "Vouch Compute verwaltet die Modelle auf diesem Computer, daher können sie hier nicht geändert werden.",
+      "notAvailable": "Einige dieser Modelle sind für diesen Computer nicht mehr zugelassen. Die Liste wurde aktualisiert."
+    }
+  },
   "toast": {
     "settingsSaved": "Einstellungen gespeichert",
     "saved": "Gespeichert",
