@@ -8,7 +8,7 @@ globalThis.document = { documentElement: {} };
 
 const names = ["heroState", "pilotHtml", "estimateHtml", "earningsHtml", "walletHtml", "deviceHeadHtml", "deviceStateText", "hardwareHtml", "legalAcceptHtml", "signinTermsHtml",
   "consentHtml", "benchHtml", "duration", "reliabilityHtml", "stepsHtml", "noticesHtml", "clockHtml", "heroActionHtml", "controlsHtml",
-  "scheduleSummary", "languageHtml", "daysText", "perfHtml", "measuredText", "enrollStepHtml"];
+  "scheduleSummary", "languageHtml", "daysText", "perfHtml", "measuredText", "enrollStepHtml", "modelsHtml"];
 const api = loadSection("// ---- pure (start)", "// ---- pure (end)", names);
 const keys = Object.keys(I18N.flatten(uiMessages("en")));
 
@@ -77,6 +77,16 @@ function render() {
   out.push(api.controlsHtml(settings), api.controlsHtml({ ...settings, schedule: [] }), api.controlsHtml(null));
   out.push(...api.scheduleSummary(settings.schedule), api.daysText(127), api.daysText(0), api.daysText(1));
   out.push(api.languageHtml(null, "tr", I18N.LOCALES), api.languageHtml("ar", "en", I18N.LOCALES));
+  // T-364 Models card: every state, note, count (Arabic: all six plural forms) and message
+  const models = { available: ["bge-m3", "whisper-large-v3", "whisper-small"], selected: ["bge-m3", "whisper-large-v3", "gone-model"], serving: ["bge-m3"],
+    benchmarking: ["whisper-large-v3"], managed: false, changes_left: 4 };
+  out.push(api.modelsHtml(null, null, null), api.modelsHtml({ err: "offline" }, null, null), api.modelsHtml({ ok: {} }, null, null),
+    api.modelsHtml({ ok: { models: { available: [], selected: null, serving: [], benchmarking: [], managed: false } } }, null, null),
+    api.modelsHtml({ ok: { models: { ...models, managed: true } } }, null, { msg: { key: "managed", tone: "danger" } }),
+    api.modelsHtml({ ok: { models: { ...models, selected: null } } }, null, null),
+    api.modelsHtml({ ok: { models: { ...models, selected: ["bge-m3"] } } }, null, { busy: true }));
+  for (const n of [0, 1, 2, 3, 4, 11, 100]) out.push(api.modelsHtml({ ok: { models: { ...models, changes_left: n } } }, new Set(["bge-m3", "whisper-small"]), null));
+  for (const key of ["saved", "rate_limited", "managed", "not_available"]) out.push(api.modelsHtml({ ok: { models } }, null, { msg: { key, tone: key === "saved" ? "ok" : "danger" } }));
   return out;
 }
 

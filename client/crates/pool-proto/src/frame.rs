@@ -206,6 +206,11 @@ mod tests {
         let notice = server(2, server_message::Body::AccountNotice(AccountNotice { kind: crate::account_notice::RESUMED }));
         let seen_by_old = old::ServerMessage::decode(&notice[..]).unwrap();
         assert_eq!((seen_by_old.seq, seen_by_old.body), (2, None));
+        // 1.3.0 (T-364): ModelRelease decodes for this node, and an older node sees an unknown variant
+        let release = server(2, server_message::Body::ModelRelease(ModelRelease { model_id: "bge-m3".into() }));
+        assert!(matches!(inb.decode(&release), Ok((2, Some(server_message::Body::ModelRelease(r)))) if r.model_id == "bge-m3"));
+        let seen_by_old = old::ServerMessage::decode(&release[..]).unwrap();
+        assert_eq!((seen_by_old.seq, seen_by_old.body), (2, None));
     }
 
     #[test]

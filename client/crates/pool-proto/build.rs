@@ -1,4 +1,4 @@
-//! Generates Rust types from `proto/node.proto` (node protocol 1.2.0) with prost and a vendored `protoc`.
+//! Generates Rust types from `proto/node.proto` (node protocol 1.3.0) with prost and a vendored `protoc`.
 //! The .proto is copied into OUT_DIR first: the repo path contains a non-ASCII character and
 //! `protoc` on Windows is not reliable with such paths.
 //!

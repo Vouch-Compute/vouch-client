@@ -1,7 +1,7 @@
 // Rendering checks for app.js (hero status, escaping, pilot banner, estimate, consent). Run: node pool-app/tests/render.test.js
 // Loads the DOM-free "pure" section of app.js, the same way the other UI tests load their sections, in English.
 const { useLocale, loadSection } = require("./ui-loader.js");
-const names = ["esc", "heroState", "isPilot", "pilotHtml", "estimateHtml", "earningsHtml", "walletHtml", "deviceHeadHtml", "hardwareHtml", "consentHtml", "legalAcceptHtml", "signinTermsHtml", "benchHtml", "sumUsd", "duration", "perfHtml", "measuredText", "enrollStepHtml"];
+const names = ["esc", "heroState", "isPilot", "pilotHtml", "estimateHtml", "earningsHtml", "walletHtml", "deviceHeadHtml", "hardwareHtml", "consentHtml", "legalAcceptHtml", "signinTermsHtml", "benchHtml", "sumUsd", "duration", "perfHtml", "measuredText", "enrollStepHtml", "modelsHtml", "modelPickToSend", "modelList", "modelsOn"];
 useLocale("en");
 const api = loadSection("// ---- pure (start)", "// ---- pure (end)", names);
 
@@ -204,6 +204,47 @@ for (const [b, label, accel] of [["candle-metal", "Graphics card (Metal)", true]
 // 6. totals from server strings only
 if (api.sumUsd("6.870000000", "0.120000000") !== "6.990000000") fail("sumUsd");
 if (api.duration(5400) !== "1 h 30 min" || api.duration(600) !== "10 min" || api.duration(null) !== "0 min" && api.duration(null) !== "—") fail("duration");
+
+
+// T-364 Models card: server states, the last model stays on, picks that only narrow, escaping, limits
+{
+  const view = (models) => ({ ok: { models } });
+  const base = { available: ["bge-m3", "whisper-large-v3"], selected: null, serving: ["bge-m3"], benchmarking: ["whisper-large-v3"], managed: false, changes_left: 4 };
+  const h = api.modelsHtml(view(base), null, null);
+  if (!h.includes("Serving") || !h.includes("Testing your device")) fail("models: serving and testing states");
+  if (!h.includes("added automatically")) fail("models: all on says new models are added");
+  if (!h.includes("Up to 4 more changes today.") || !h.includes("up to 4 times a day")) fail("models: changes left and the daily limit");
+  if (!/id="models-save"[^>]*disabled/.test(h)) fail("models: nothing to save without a change");
+  if (!h.includes('dir="ltr"')) fail("models: model ids stay left to right");
+  // a draft: one model off -> Save enabled, the remaining one cannot be switched off, the pick names it
+  const draft = new Set(["bge-m3"]);
+  const d = api.modelsHtml(view(base), draft, null);
+  if (/id="models-save"[^>]*disabled/.test(d)) fail("models: Save enabled for a change");
+  if (!/data-model="bge-m3"[^>]*checked disabled/.test(d)) fail("models: the last model on stays on");
+  if (!d.includes("Keep at least one model on.") || !d.includes("models-undo")) fail("models: last-one note and undo");
+  const m = api.modelList(base);
+  if (JSON.stringify(api.modelPickToSend(m, draft)) !== '["bge-m3"]') fail("models: pick of one");
+  if (api.modelPickToSend(m, api.modelsOn(m)) !== null) fail("models: every model on clears the pick (null)");
+  // a model not allowed any more can be turned off but not on, and is never sent
+  const gone = api.modelList({ ...base, selected: ["bge-m3", "old-model"] });
+  if (JSON.stringify(api.modelPickToSend(gone, new Set(["bge-m3", "old-model"]))) !== '["bge-m3"]') fail("models: only allowed ids are sent");
+  const g = api.modelsHtml(view({ ...base, selected: ["bge-m3", "old-model"] }), new Set(["bge-m3"]), null);
+  if (!/data-model="old-model"[^>]*disabled/.test(g) || !g.includes("Not allowed on this hardware")) fail("models: not allowed");
+  if (!api.modelsHtml(view({ ...base, selected: ["bge-m3"] }), null, null).includes("Off")) fail("models: off state");
+  // limit reached, managed, busy: every switch and Save locked
+  for (const [what, v, ui] of [["no changes left", { ...base, changes_left: 0 }, null], ["managed", { ...base, managed: true }, null], ["busy", base, { busy: true }]]) {
+    const x = api.modelsHtml(view(v), draft, ui);
+    if (/<input [^>]*data-model(?![^>]*disabled)[^>]*>/.test(x)) fail(`models ${what}: a switch is still enabled`);
+    if (/id="models-save"(?![^>]*disabled)/.test(x)) fail(`models ${what}: Save still enabled`);
+  }
+  if (!api.modelsHtml(view({ ...base, changes_left: 0 }), null, null).includes("No more changes today.")) fail("models: zero left");
+  if (!api.modelsHtml(view({ ...base, managed: true }), null, null).includes("Vouch Compute manages the models")) fail("models: managed note");
+  // hostile ids from the server are escaped
+  const xm = api.modelsHtml(view({ ...base, available: [XSS], serving: [XSS] }), null, null);
+  noRaw(xm, "model id");
+  if (!xm.includes(XSS_ESC)) fail("models: id not shown escaped");
+  if (!api.modelsHtml(null, null, null).includes("Loading") || !api.modelsHtml({ err: "x" }, null, null).includes("model list appears")) fail("models: loading and unavailable");
+}
 
 console.log(bad ? `${bad} failures` : "render: all checks pass");
 process.exit(bad ? 1 : 0);

@@ -594,6 +594,35 @@
       "confirmLabel": "Type {word} to confirm"
     }
   },
+  "models": {
+    "title": "Models",
+    "sub": "Choose which of the models allowed for this computer it runs.",
+    "unavailable": "The model list appears here when this computer is registered and the server can be reached.",
+    "none": "No models are allowed for this computer's hardware yet.",
+    "managed": "Vouch Compute manages the models on this computer.",
+    "toggleLabel": "Run {model}",
+    "state": {
+      "serving": "Serving",
+      "testing": "Testing your device",
+      "waiting": "Waiting for its test",
+      "off": "Off",
+      "notAllowed": "Not allowed on this hardware"
+    },
+    "testNote": "A model you turn on first runs a test of about 20 minutes on this computer. It earns only after the test passes, and the test is not paid.",
+    "allNote": "With every model on, new models allowed for this computer are added automatically.",
+    "lastOne": "Keep at least one model on.",
+    "changesLeft": "{n, plural, =0 {No more changes today.} one {Up to # more change today.} other {Up to # more changes today.}}",
+    "limitNote": "{max, plural, one {You can change your models up to # time a day.} other {You can change your models up to # times a day.}}",
+    "save": "Save models",
+    "undo": "Undo changes",
+    "saving": "Saving…",
+    "saved": "Models saved. A newly added model is tested before it earns.",
+    "error": {
+      "rateLimited": "You changed your models too often today. Try again tomorrow.",
+      "managed": "Vouch Compute manages the models on this computer, so they can't be changed here.",
+      "notAvailable": "Some of these models are no longer allowed for this computer. The list was refreshed."
+    }
+  },
   "toast": {
     "settingsSaved": "Settings saved",
     "saved": "Saved",

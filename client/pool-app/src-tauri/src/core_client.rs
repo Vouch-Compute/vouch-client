@@ -47,6 +47,8 @@ pub const ALLOWED: &[&str] = &[
     "hw_consent.get", "hw_consent.set", "enroll", "device.control", "recovery.prove", "identity.repair",
     // T-225: cancel a running enrollment, and "Start over" (refused by the agent once the computer is registered)
     "enroll.cancel", "signin.reset",
+    // T-364: the contributor's model pick (signed by the device key in the agent; it can only narrow what vault allows)
+    "models.set",
 ];
 
 async fn roundtrip<S>(stream: S, line: String) -> Result<Value, String>

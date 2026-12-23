@@ -11,6 +11,7 @@
 //! * [`agent`]: sign-in (RFC 8628), enrollment, KeySet trust and rollback protection, reconnect loop.
 //! * [`control`]: local IPC for the app (per-user ACL). [`money`]: exact decimal USD amounts (contract 2.0.0, no floats).
 //! * [`hwids`]: hardware identifiers after consent (2.1.0). [`device_view`]: the display filter for the server's DeviceView.
+//! * [`model_pick`]: the contributor's model pick (T-364).
 
 pub mod agent;
 pub mod clock;
@@ -24,6 +25,7 @@ pub mod hwids;
 pub mod identity;
 pub mod jobs;
 pub mod lease;
+pub mod model_pick;
 pub mod money;
 pub mod platform;
 pub mod registry;

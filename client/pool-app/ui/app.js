@@ -545,6 +545,68 @@ function languageHtml(saved, system, locales) {
         ${locales.map((l) => opt(l.code, l.name, l.code, saved === l.code)).join("")}
       </select></div>`;
 }
+// T-364: the Models card. `cache` is the device loader's result (`ok.models` is the server's DeviceView.models as the agent
+// passes it, plus the app's own `changes_left`), `draft` the set of model ids switched on but not saved yet (or null), and
+// `ui` the card's state ({busy, msg: {key, tone}}). Model ids are names and stay as they are in every language.
+const MODEL_STATES = { serving: ["models.state.serving", "badge-ok"], testing: ["models.state.testing", "badge-info"],
+  waiting: ["models.state.waiting", "badge-warn"], off: ["models.state.off", ""], notAllowed: ["models.state.notAllowed", "badge-warn"] };
+const MODEL_MSGS = { saved: "models.saved", rate_limited: "models.error.rateLimited", managed: "models.error.managed", not_available: "models.error.notAvailable" };
+function modelList(m) {
+  const ok = (a) => (Array.isArray(a) ? a.filter((x) => typeof x === "string") : []);
+  return { available: ok(m.available), selected: Array.isArray(m.selected) ? ok(m.selected) : null, serving: ok(m.serving), benchmarking: ok(m.benchmarking),
+    managed: m.managed === true, left: n0(m.changes_left) };
+}
+// the models switched on as the server has them: the pick, or every allowed model when there is none
+function modelsOn(m) { return new Set(m.selected || m.available); }
+function sameSet(a, b) { return a.size === b.size && [...a].every((x) => b.has(x)); }
+function modelState(m, id, on) {
+  if (!m.available.includes(id)) return "notAllowed";
+  if (!on) return "off";
+  if (m.serving.includes(id)) return "serving";
+  if (m.benchmarking.includes(id)) return "testing";
+  return "waiting";
+}
+// what Save sends: null when every allowed model is on (new ones are then added too), else the allowed ids that are on
+function modelPickToSend(m, on) {
+  const ids = m.available.filter((id) => on.has(id));
+  return ids.length === m.available.length ? null : ids;
+}
+function modelsHtml(cache, draft, ui) {
+  if (!cache) return `<div class="row"><div class="spinner"></div><span class="muted">${tx("common.loading")}</span></div>`;
+  const raw = cache.ok && cache.ok.models;
+  if (!raw || typeof raw !== "object") return `<p class="muted small">${tx("models.unavailable")}</p>`;
+  const m = modelList(raw);
+  const saved = modelsOn(m);
+  const on = draft || saved;
+  const ids = [...m.available, ...(m.selected || []).filter((x) => !m.available.includes(x))];
+  if (!ids.length) return `<p class="muted small">${tx("models.none")}</p>`;
+  const u = ui || {};
+  const dirty = !!draft && !sameSet(draft, saved);
+  const locked = m.managed || u.busy || m.left === 0;
+  const allowedOn = m.available.filter((id) => on.has(id)).length;
+  const rows = ids.map((id, i) => {
+    const isOn = on.has(id);
+    const [key, cls] = MODEL_STATES[modelState(m, id, isOn)];
+    // the last allowed model stays on (the server needs at least one), and a model not allowed can only be turned off
+    const last = isOn && allowedOn === 1 && m.available.includes(id);
+    const off = locked || last || (!isOn && !m.available.includes(id));
+    return `<div class="switch model-row"><label for="model-${i}"><strong><bdi class="mono" dir="ltr">${esc(id)}</bdi></strong>
+        <span class="badge ${cls}">${tx(key)}</span></label>
+      <input id="model-${i}" class="toggle" type="checkbox" data-model="${esc(id)}" aria-label="${tx("models.toggleLabel", { model: id })}"${isOn ? " checked" : ""}${off ? " disabled" : ""}/></div>`;
+  }).join("");
+  const msg = u.msg && MODEL_MSGS[u.msg.key] ? `<div class="note ${u.msg.tone === "danger" ? "note-warn" : "note-info"} small" role="status">${icon(u.msg.tone === "danger" ? "alert" : "check")}<span>${tx(MODEL_MSGS[u.msg.key])}</span></div>` : "";
+  if (m.managed) return `${rows}<div class="note note-info small">${icon("info")}<span>${tx("models.managed")}</span></div>${msg}`;
+  const notes = [tx("models.testNote")];
+  if (allowedOn === m.available.length) notes.push(tx("models.allNote"));
+  if (allowedOn === 1) notes.push(tx("models.lastOne"));
+  return `${rows}
+    <ul class="bullets small">${notes.map((x) => `<li>${x}</li>`).join("")}</ul>
+    ${msg}
+    <div class="row"><button type="button" class="btn btn-primary" id="models-save"${dirty && !locked ? "" : " disabled"}>${icon("check")}${u.busy ? tx("models.saving") : tx("models.save")}</button>
+      ${dirty ? `<button type="button" class="btn btn-ghost" id="models-undo"${u.busy ? " disabled" : ""}>${tx("models.undo")}</button>` : ""}
+      <span class="muted small">${m.left === null ? "" : tx("models.changesLeft", { n: m.left })}</span></div>
+    <p class="fine">${tx("models.limitNote", { max: 4 })}</p>`;
+}
 // ---- pure (end)
 
 const TAURI = window.__TAURI__ && window.__TAURI__.core;
@@ -643,6 +705,8 @@ let earnCache = null;
 let walletCache = null;
 let deviceCache = null;
 let consentCache = null;
+let modelDraft = null;
+let modelsUi = { busy: false, msg: null };
 let recoverOpen = false;
 let recoverMsg = null;
 let updateState = null;
@@ -757,7 +821,7 @@ function loadFor(v) {
   if (v === "home" || v === "earnings") loadEstimate();
   if (v === "earnings") loadEarnings();
   if (v === "device") loadDevice();
-  if (v === "settings") loadAutostart();
+  if (v === "settings") { loadAutostart(); loadDevice(); }
 }
 
 // ------------------------------------------------------------------ enrollment calls (T-225)
@@ -1081,6 +1145,42 @@ async function setAutostart(enabled) {
   if (el && autostartState !== null) el.checked = autostartState;
 }
 
+// T-364: switches only change the draft; Save sends the pick (each save counts against the server's daily limit)
+function currentModels() {
+  const m = deviceCache && deviceCache.ok && deviceCache.ok.models;
+  return m && typeof m === "object" ? modelList(m) : null;
+}
+function toggleModel(id, onNow) {
+  const m = currentModels();
+  if (!m) return;
+  const next = new Set(modelDraft || modelsOn(m));
+  if (onNow) next.add(id); else next.delete(id);
+  modelDraft = sameSet(next, modelsOn(m)) ? null : next;
+  modelsUi = { busy: false, msg: null };
+  render({ force: true });
+}
+async function saveModels() {
+  const m = currentModels();
+  if (!m || !modelDraft || modelsUi.busy) return;
+  modelsUi = { busy: true, msg: null };
+  render({ force: true });
+  let msg;
+  try {
+    const r = await core("models.set", { models: modelPickToSend(m, modelDraft) });
+    msg = r && r.done ? { key: "saved", tone: "ok" } : { key: (r && r.code) || "not_available", tone: "danger" };
+    if ((r && r.done) || msg.key === "not_available") modelDraft = null;
+  } catch (err) {
+    modelsUi = { busy: false, msg: null };
+    announce(String(err));
+    toast(String(err), "danger");
+    return render({ force: true });
+  }
+  modelsUi = { busy: false, msg };
+  if (MODEL_MSGS[msg.key]) announce(t(MODEL_MSGS[msg.key]));
+  deviceCache = null;
+  await loadDevice();
+}
+
 function updateHtml() {
   const u = updateState;
   if (!u) return "";
@@ -1096,6 +1196,8 @@ function renderSettings() {
   const devTitle = tx("common.devBuildTitle");
   return `${pageHead(tx("settings.title"), tx("settings.lede"))}
     ${controlsHtml(snap.settings)}
+    <section class="card" aria-labelledby="models-h">${cardHead("models-h", "layers", tx("models.title"), tx("models.sub"))}
+      ${modelsHtml(deviceCache, modelDraft, modelsUi)}</section>
     <section class="card" aria-labelledby="lang-h">${cardHead("lang-h", "globe", tx("settings.language.title"), tx("settings.language.sub"))}
       ${languageHtml(savedLocale(), systemLocale(), I18N.LOCALES)}</section>
     <section class="card" aria-labelledby="start-h">${cardHead("start-h", "power", tx("settings.startup"), "")}${autostartHtml()}</section>
@@ -1186,6 +1288,7 @@ document.addEventListener("input", (e) => {
 });
 document.addEventListener("change", (e) => {
   if (e.target.id === "autostart") return setAutostart(e.target.checked);
+  if (e.target.dataset && e.target.dataset.model !== undefined) return toggleModel(e.target.dataset.model, e.target.checked);
   if (e.target.id === "locale-select") return chooseLocale(e.target.value);
   const form = e.target.closest && e.target.closest("#controls");
   if (form && snap && snap.settings) saveControls(form, true);
@@ -1274,6 +1377,8 @@ document.addEventListener("click", async (e) => {
         return render({ force: true });
       }
       case "install-update": return await invoke("install_update");
+      case "models-save": return await saveModels();
+      case "models-undo": modelDraft = null; modelsUi = { busy: false, msg: null }; return render({ force: true });
     }
   } catch (err) {
     announce(String(err));
@@ -1338,8 +1443,13 @@ let localeRetry = false;
 
 // ------------------------------------------------------------------ demo backend (browser preview only)
 // Hash options: #state=<earning|idle|paused|offline|signedout|down|tally|update>, #signin=<idle|pending|consent_required|
-// choose_replace|blocked|enrolling|done>, #pilot=1, #bench=<running|sent|none>, #name=<device name>. The demo's agent and
+// choose_replace|blocked|enrolling|done>, #pilot=1, #bench=<running|sent|none>, #name=<device name>, #models=<managed|limit>. The demo's agent and
 // server texts stay English, like the real ones.
+// #models=<managed|limit> shows an owner node or a device with no changes left
+function demoModels(conf) {
+  return conf.models || (conf.models = { available: ["bge-m3", "whisper-large-v3", "whisper-small"], selected: ["bge-m3", "whisper-large-v3"],
+    serving: ["bge-m3"], benchmarking: ["whisper-large-v3"], changes_left: 3 });
+}
 function demoInvoke(cmd, args) {
   const now = Date.now();
   const p = PREVIEW;
@@ -1382,10 +1492,19 @@ function demoInvoke(cmd, args) {
   if (m === "reconnect" || m === "device.control" || m === "identity.repair") return R({});
   if (m === "benchmark.now") { settings.benchmark_now = !!args.params.enabled; return R(settings); }
   if (m === "recovery.prove") return R({ message: "This device signed the recovery. Finish it on the web." });
+  if (m === "models.set") {
+    const dm = demoModels(conf);
+    if (dm.changes_left === 0 || p.get("models") === "limit") return R({ done: false, code: "rate_limited", changes_left: 0 });
+    dm.selected = args.params.models;
+    dm.changes_left -= 1;
+    dm.benchmarking = (dm.selected || dm.available).filter((x) => !dm.serving.includes(x));
+    return R({ done: true, changes_left: dm.changes_left });
+  }
   if (m === "device") {
     if (conf.state === "signedout" || conf.state === "offline") return Promise.reject("device not enrolled");
     return R({ device_id: "7d0c3c9e-1b2a-4f5e-9c8d-0a1b2c3d4e5f", name: p.get("name") || "Gaming PC", connection: "online", activity: conf.state === "earning" ? "working" : conf.state === "paused" ? "paused" : "idle",
-      paused_by: conf.state === "tally" ? "tally" : null, status: "probation", tier: "probation", benchmark_date: "2026-11-24", reliability: { tier: "stable", since_day: "2026-11-12", benefits: { queue_priority: "higher", bonus_pct: 5 }, improve: ["keep_regular_hours", "avoid_disconnects"] } });
+      paused_by: conf.state === "tally" ? "tally" : null, status: "probation", tier: "probation", benchmark_date: "2026-11-24", reliability: { tier: "stable", since_day: "2026-11-12", benefits: { queue_priority: "higher", bonus_pct: 5 }, improve: ["keep_regular_hours", "avoid_disconnects"] },
+      models: { ...demoModels(conf), managed: p.get("models") === "managed", changes_left: p.get("models") === "limit" ? 0 : demoModels(conf).changes_left } });
   }
   if (m === "status") {
     const signedIn = conf.state !== "signedout" && !["idle", "pending", "error"].includes(conf.signin);

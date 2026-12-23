@@ -130,6 +130,15 @@ pub async fn dispatch(agent: &Arc<Agent>, method: &str, params: Value) -> Result
             }
             agent.device_control(action).await.map_err(e)
         }
+        // T-364: the contributor's model pick (`models`: a list of model ids, or null for every allowed model)
+        "models.set" => {
+            let models = match params.get("models") {
+                Some(Value::Null) => None,
+                Some(Value::Array(a)) => Some(a.iter().map(|m| m.as_str().map(str::to_string).ok_or("models must be model ids")).collect::<Result<Vec<_>, _>>()?),
+                _ => return Err("models missing".into()),
+            };
+            agent.set_models(models).await.map_err(e)
+        }
         "recovery.prove" => {
             let code = params.get("code").and_then(Value::as_str).ok_or("code missing")?;
             agent.recovery_prove(code).await.map_err(e)

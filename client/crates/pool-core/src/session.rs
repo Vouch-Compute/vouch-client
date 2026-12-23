@@ -215,7 +215,13 @@ pub struct Deps {
     pub worked_ms: Arc<AtomicU64>,
     /// Where the app's own benchmark measurement goes (the agent keeps it in `state.json`; display only).
     pub perf: Arc<dyn Fn(PerfUpdate) + Send + Sync>,
+    /// T-364: re-read the contributor's model pick from the server (a pick changed on the web while this session
+    /// runs). Bounded and rate-limited by the agent; a no-op when the server cannot be asked.
+    pub resync_pick: ResyncPick,
 }
+
+/// See [`Deps::resync_pick`].
+pub type ResyncPick = Arc<dyn Fn() -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>> + Send + Sync>;
 
 /// The app's own benchmark measurement, for the user to see (never sent to the server).
 #[derive(Debug, Clone, PartialEq)]
@@ -448,6 +454,9 @@ pub async fn run(deps: Arc<Deps>, mut ws: WebSocketStream<Conn>, edge: Option<Ed
                             Some(decline_reason(&d))
                         } else if current.is_some() || bench.is_some() {
                             Some(pb::DeclineReason::Busy)
+                        } else if !deps.registry.allows(&o.model_id) {
+                            // T-364: not in the contributor's model pick (the server should not offer it either)
+                            Some(pb::DeclineReason::Other)
                         } else if deps.registry.get(&o.model_hash).is_none() {
                             Some(pb::DeclineReason::ModelNotCached)
                         } else if u64::try_from(o.deadline_ms).unwrap_or(0) <= now {
@@ -517,12 +526,29 @@ pub async fn run(deps: Arc<Deps>, mut ws: WebSocketStream<Conn>, edge: Option<Ed
                         let d = deps.clone();
                         let tx = ev_tx.clone();
                         tokio::spawn(async move {
+                            // T-364: a model outside the local pick is fetched only when the server's pick (changed on
+                            // the web meanwhile) now has it
+                            if !d.registry.allows(&h.model_id) {
+                                (d.resync_pick)().await;
+                                if !d.registry.allows(&h.model_id) {
+                                    tracing::info!("model {} not downloaded: not in this device's model pick", h.model_id);
+                                    return;
+                                }
+                            }
                             let base = crate::registry::http_base(&d.cfg.engine_ws_url);
                             match d.registry.ensure(&d.http, &base, &h, &d.keyset).await {
                                 Ok(_) => { let _ = tx.send(Event::Send(heartbeat(&d, false))).await; }
                                 Err(e) => tracing::warn!("model {} not cached: {e}", h.model_id),
                             }
                         });
+                    }
+                    // 1.3.0 (T-364), advisory: stop announcing the model and delete its files once nothing runs. A
+                    // running job or benchmark finishes normally.
+                    SB::ModelRelease(r) => {
+                        if deps.registry.release(&r.model_id) {
+                            if current.is_none() && bench.is_none() { deps.registry.sweep_released(); }
+                            let _ = send(&mut sink, &mut out, heartbeat(&deps, current.is_some())).await;
+                        }
                     }
                     // banners only: offers are treated exactly as before (a paused device simply gets none)
                     SB::AccountNotice(n) => {
@@ -556,6 +582,7 @@ pub async fn run(deps: Arc<Deps>, mut ws: WebSocketStream<Conn>, edge: Option<Ed
                     None => {}
                 }
                 if start_next && current.is_none() && bench.is_none() {
+                    deps.registry.sweep_released();
                     if let Some(b) = bench_queue.pop_front() {
                         let p = Preempt::default();
                         bench = Some(p.clone());
@@ -565,6 +592,8 @@ pub async fn run(deps: Arc<Deps>, mut ws: WebSocketStream<Conn>, edge: Option<Ed
             }
             _ = hb.tick() => {
                 tracker.sweep(now_ms());
+                // files of released models (ModelRelease, or turned off in the app) go once nothing runs
+                if current.is_none() && bench.is_none() { deps.registry.sweep_released(); }
                 if send(&mut sink, &mut out, heartbeat(&deps, current.is_some())).await.is_err() { fire_all(&current, &bench); return SessionEnd::Reconnect(None); }
             }
             _ = ping.tick() => {
@@ -844,6 +873,13 @@ async fn handle_bench_offer(
     }
     if !d.is_run() && !(now_requested && !matches!(d, Decision::Pause(PauseReason::Thermal | PauseReason::OnBattery | PauseReason::BatteryLow))) {
         return Err(decline(decline_reason(&d)));
+    }
+    // T-364: never benchmark a model outside the contributor's pick (unless the server's pick now has it)
+    if !deps.registry.allows(&w.model_id) {
+        (deps.resync_pick)().await;
+        if !deps.registry.allows(&w.model_id) {
+            return Err(decline(pb::DeclineReason::Other));
+        }
     }
     let model = wait_for_model(deps, &w.model_hash, w.expires_at, preempt).await.ok_or_else(|| decline(pb::DeclineReason::ModelNotCached))?;
     let url = if b.bundle_url.starts_with('/') { format!("{}{}", crate::registry::http_base(&deps.cfg.engine_ws_url), b.bundle_url) } else { b.bundle_url.clone() };
