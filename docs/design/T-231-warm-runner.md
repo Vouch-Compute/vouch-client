@@ -1,6 +1,7 @@
-# T-231: warm runner per model (candidate for the next round)
+# T-231: warm runner per model
 
-Status: **proposal, no code.** Needs vault review before any implementation (it changes the job isolation model).
+Status: **implemented on branch `perf-apple-silicon` for vault review; not merged.** It changes how long a runner
+process lives, so vault signs off before it ships. See [Implementation](#implementation-branch-perf-apple-silicon-for-vault-review-not-merged).
 
 ## Problem
 
@@ -60,3 +61,57 @@ protocol.
   start, which removes the per-run cost without weakening "verify before load".
 - Benchmark crediting (spec units vs. measured `units_device`, which is in milli-units) is server bug T-232, tracked
   separately.
+
+## Implementation (branch `perf-apple-silicon`, for vault review, not merged)
+
+Status: **built and tested on the branch; needs vault sign-off before merge** (it changes how long a runner process
+lives). Jobs and benchmarks take the same path (`RunnerClient::run`).
+
+What the code does:
+
+- **Runner** (`pool-runner` `serve`): the first request hardens the process, verifies the KeySet and manifest and
+  hashes every bundle file, as before. Later requests on the same process must carry the same KeySet, manifest,
+  `model_hash`, model directory and input format, or the runner refuses the job and exits. Each later request's
+  manifest chain is verified again (expiry, rotation) before its input is read. The first failed job ends the process.
+- **Only embeddings are reused.** The response carries `reusable`; it is true only for the embedding input format.
+  Embedding backends keep the loaded weights, tokenizer and session, which hold no job data (the candle `embed` takes
+  `&self`; ONNX Runtime inference keeps no state between `run` calls). Transcription keeps decoder state between
+  calls, so whisper stays one job per process.
+- **Agent** (`pool-core` `RunnerClient`): keeps at most one runner. Its key covers the runner binary, the KeySet and
+  manifest hashes, `model_hash`, model directory, input format, runtime, runtime pack, sandbox environment and GPU
+  grant, so a KeySet rotation or another model starts a new runner instead of failing a job. The runner is stopped
+  after 500 jobs or 30 minutes, after 90 s without a job, as soon as the governor pauses work, on pre-emption, and
+  after any failed job. The sandbox and its limits are the same as for a per-job runner.
+- **A replaced runner has exited before the next one starts.** On Windows every runner runs as the same AppContainer
+  and its read access to the model directory ends with its process, so the agent waits for the old runner to exit
+  (T-218: a job never reads an earlier job's model directory).
+- **Point 6 of the proposal is not needed.** The runner reads each bundle file into memory once, hashes those bytes,
+  and gives ONNX Runtime and candle only the in-memory copy. A file changed on disk later is never read by that runner.
+
+Tests:
+
+- `pool-runner/tests/warm.rs` (real sandboxed binary): one process serves three jobs of one model, with the same
+  output for the same input; it refuses a job for another model and exits; it takes no job after a failed one.
+- `pool-runner/tests/onnx_xlmr.rs` `a_warm_runner_matches_a_fresh_one`: same vectors warm and fresh (ONNX Runtime).
+- `pool-core/tests/warm_runner.rs`: reuse for one model; a new runner for another model and for a rotated KeySet;
+  no runner kept after a failure, a pause or pre-emption; transcription never kept.
+
+Measured with the real bge-m3 weights (2.27 GB) on the M3 Pro, AC power, Low Power Mode off, through the agent's runner
+client, with jobs of the benchmark's size (`warm_runner.rs` `bge_m3_fresh_against_warm`):
+
+| | Time per job | Tokens/s |
+|---|---|---|
+| Before: benchmark on 25 Nov (sha2 0.10, fresh runner per job) | about 7.5 s | 11.0 |
+| sha2 0.11, fresh runner per job | 4.04 s | 17.8 |
+| sha2 0.11, warm runner | 0.14 s | 524 |
+
+Other findings from the same round:
+
+- ONNX Runtime's default thread count is already the fastest on this chip (5 performance + 6 efficiency cores):
+  761 tokens/s with the default, 755 with 5 threads, 622 with 4, 647 with 6, 743 with 11. No thread setting was added.
+- The runner's 90 % CPU cap applies only on Windows (Job Object); it is not a factor on macOS.
+- Apple GPU and Neural Engine (CoreML provider or Metal) are not used. That needs new sandbox rules and T-099 limits GPU
+  work, so it is a separate decision for the coordinator and vault.
+
+Still open for vault: the questions above, and that benchmark rates for large models will rise about 45 times (11 to 524 tokens/s for bge-m3 here)
+once this is released, so they will not compare with older benchmarks (see T-232 for how the server credits them).
