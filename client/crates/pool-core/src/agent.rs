@@ -215,6 +215,7 @@ impl Agent {
             ort_pack_dir: cfg.ort_pack_dir(),
             // macOS: only when the runner itself reports a Metal build (pool-runner's `metal` feature is the one switch)
             metal_gpu: cfg.use_gpu && crate::runner_client::runner_supports_metal(&cfg.runner_exe()),
+            warm: Default::default(),
         });
         let (decision_tx, _) = watch::channel(Decision::Pause(crate::governor::PauseReason::UserActive));
         let (settings_tx, _) = watch::channel(state.settings.clone());
@@ -346,6 +347,12 @@ impl Agent {
                 self.decision_tx.send_replace(d);
             }
             self.status.update(|s| s.decision = d);
+            // a paused agent keeps no model in memory; a running one drops a runner that has gone idle
+            if d == Decision::Run {
+                self.runner.reap_idle();
+            } else {
+                self.runner.release_warm("paused");
+            }
         }
     }
 

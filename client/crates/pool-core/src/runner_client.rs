@@ -1,14 +1,21 @@
-//! Runs one job in a fresh sandboxed `pool-runner` process (pool-sandbox) over the memory-only pipe
-//! protocol (`pool_runner::ipc`). The returned [`Preempt`] handle kills the whole sandbox at once; the
-//! pre-emption SLA (GPU released within 5 s p95) is met because the kill is immediate.
+//! Runs jobs in a sandboxed `pool-runner` process (pool-sandbox) over the memory-only pipe protocol
+//! (`pool_runner::ipc`). The returned [`Preempt`] handle kills the whole sandbox at once; the pre-emption SLA (GPU
+//! released within 5 s p95) is met because the kill is immediate.
+//!
+//! Warm runner (T-231): the runner that finished an embedding job stays up for the next job **of the same model,
+//! runtime and sandbox configuration** (`RunResponse::reusable`; transcription stays one job per process), so the bundle is hashed and the model loaded once instead of for every job. It is replaced
+//! after [`WARM_MAX_JOBS`] jobs or [`WARM_MAX_AGE`], and stopped after [`WARM_IDLE`] without a job, when the governor
+//! pauses work ([`RunnerClient::release_warm`]), on pre-emption, and after any job that fails. Jobs and benchmarks take
+//! the same path.
 
 use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use pool_runner::ipc::{read_frame, write_frame, RunRequest, RunResponse};
-use pool_sandbox::{spawn_sandboxed, KillHandle, SandboxConfig, SandboxLevel};
+use pool_sandbox::{spawn_sandboxed, KillHandle, SandboxConfig, SandboxLevel, SandboxProcess};
 
 use crate::registry::CachedModel;
 
@@ -65,6 +72,137 @@ pub struct RunnerClient {
     /// runner reports a Metal build ([`runner_supports_metal`]). Their sandbox then gets the Metal allowances
     /// ([`SandboxConfig::gpu`]); every other job runs with the GPU forced off.
     pub metal_gpu: bool,
+    /// The runner kept between jobs (T-231).
+    pub warm: Arc<WarmSlot>,
+}
+
+/// A warm runner is replaced after this many jobs ...
+pub const WARM_MAX_JOBS: u32 = 500;
+/// ... or once it is this old ...
+pub const WARM_MAX_AGE: Duration = Duration::from_secs(30 * 60);
+/// ... and stopped after this long without a job, which also frees the model's memory.
+pub const WARM_IDLE: Duration = Duration::from_secs(90);
+
+/// A runner that may serve the next job (see the module docs).
+struct WarmRunner {
+    /// model, runtime and sandbox configuration it was started for
+    key: String,
+    stdin: Box<dyn Write + Send>,
+    stdout: Box<dyn Read + Send>,
+    process: Box<dyn SandboxProcess>,
+    level: SandboxLevel,
+    /// the last 64 KiB the runner wrote to stderr, for error messages
+    stderr: Arc<Mutex<Vec<u8>>>,
+    drain: Option<std::thread::JoinHandle<()>>,
+    jobs: u32,
+    born: Instant,
+    last: Instant,
+}
+
+impl WarmRunner {
+    fn spawn(exe: &std::path::Path, cfg: &SandboxConfig, key: String) -> Result<Self, RunError> {
+        let t0 = Instant::now();
+        let s = spawn_sandboxed(exe, &["run".to_string()], cfg).map_err(|e| RunError::Failed(format!("spawn: {e}")))?;
+        tracing::debug!("runner spawned in {:?} ({:?})", t0.elapsed(), s.level);
+        let tail = Arc::new(Mutex::new(Vec::new()));
+        let (mut err, sink) = (s.stderr, tail.clone());
+        let drain = std::thread::spawn(move || {
+            let mut buf = [0u8; 4096];
+            while let Ok(n) = err.read(&mut buf) {
+                if n == 0 {
+                    break;
+                }
+                let mut t = sink.lock().unwrap_or_else(|p| p.into_inner());
+                t.extend_from_slice(&buf[..n]);
+                let over = t.len().saturating_sub(64 * 1024);
+                t.drain(..over);
+            }
+        });
+        let now = Instant::now();
+        Ok(Self {
+            key,
+            stdin: s.stdin,
+            stdout: s.stdout,
+            process: s.process,
+            level: s.level,
+            stderr: tail,
+            drain: Some(drain),
+            jobs: 0,
+            born: now,
+            last: now,
+        })
+    }
+
+    /// Why this runner may not take another job, if it may not.
+    fn spent(&self) -> Option<&'static str> {
+        if self.jobs >= WARM_MAX_JOBS {
+            Some("job limit")
+        } else if self.born.elapsed() >= WARM_MAX_AGE {
+            Some("age limit")
+        } else if self.last.elapsed() >= WARM_IDLE {
+            Some("idle")
+        } else {
+            None
+        }
+    }
+
+    /// Kill the runner, wait for it, and return its exit code and the end of its stderr.
+    fn stop(mut self) -> (Option<i32>, String) {
+        self.process.kill_handle().kill();
+        let code = self.process.wait().ok();
+        if let Some(d) = self.drain.take() {
+            let _ = d.join();
+        }
+        let text = String::from_utf8_lossy(&self.stderr.lock().unwrap_or_else(|p| p.into_inner())).into_owned();
+        (code, text)
+    }
+
+    /// Stop it and wait until it has exited. Always waited for, never left to the background: on Windows every runner
+    /// runs as the same AppContainer, and a runner's read access to its model directory ends with its process, so the
+    /// next runner may start only after this one is gone (T-218: a job never reads an earlier job's model directory).
+    /// The kill is immediate, so the wait is short.
+    fn retire(self, why: &'static str) {
+        tracing::info!("warm runner stopped ({why}) after {} jobs", self.jobs);
+        drop(self.stop());
+    }
+}
+
+/// The one runner kept between jobs.
+#[derive(Default)]
+pub struct WarmSlot(Mutex<Option<WarmRunner>>);
+
+impl WarmSlot {
+    fn lock(&self) -> std::sync::MutexGuard<'_, Option<WarmRunner>> {
+        self.0.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// The kept runner, if it was started for `key` and may take another job. Any other kept runner is stopped.
+    fn take(&self, key: &str) -> Option<WarmRunner> {
+        let w = self.lock().take()?;
+        if w.key != key {
+            w.retire("another model or configuration");
+            return None;
+        }
+        if let Some(why) = w.spent() {
+            w.retire(why);
+            return None;
+        }
+        Some(w)
+    }
+
+    /// Keep `w` for the next job (one runner at most: a second one is stopped).
+    fn put(&self, w: WarmRunner) {
+        let mut slot = self.lock();
+        match slot.as_ref() {
+            Some(_) => w.retire("another runner is already kept"),
+            None => *slot = Some(w),
+        }
+    }
+
+    /// Jobs the kept runner has served, or `None` when no runner is kept.
+    pub fn warm_jobs(&self) -> Option<u32> {
+        self.lock().as_ref().map(|w| w.jobs)
+    }
 }
 
 /// What the sandbox needs for one job's runtime. ONNX Runtime jobs get the pinned backend pack, after it verified
@@ -135,6 +273,23 @@ pub fn metal_gpu_job(runtime: &str, input_format: &str, metal_gpu: bool) -> bool
 }
 
 impl RunnerClient {
+    /// Stop the kept runner now (the governor paused work, or the agent is stopping).
+    pub fn release_warm(&self, why: &'static str) {
+        if let Some(w) = self.warm.lock().take() {
+            w.retire(why);
+        }
+    }
+
+    /// Stop the kept runner if it is idle or past its limits. Called on every governor tick.
+    pub fn reap_idle(&self) {
+        let mut slot = self.warm.lock();
+        if let Some(why) = slot.as_ref().and_then(WarmRunner::spent) {
+            if let Some(w) = slot.take() {
+                w.retire(why);
+            }
+        }
+    }
+
     /// `language`: the optional BCP 47 hint from the signed `LeaseEnvelope`, passed to Whisper.
     #[allow(clippy::too_many_arguments)]
     pub async fn run(
@@ -171,8 +326,23 @@ impl RunnerClient {
             env,
             gpu,
         };
-        let exe = self.exe.clone();
-        tokio::task::spawn_blocking(move || run_blocking(&exe, &cfg, &req, &input, &preempt))
+        // everything the runner checks a later request against (`pool_runner::serve`): a new KeySet or a re-signed
+        // manifest starts a new runner instead of failing the job
+        let key = format!(
+            "{}|{}|{}|{}|{}|{}|{}|{:?}|{:?}|{}",
+            self.exe.display(),
+            hex::encode(pool_proto::sha256(keyset_cose)),
+            hex::encode(pool_proto::sha256(&model.manifest_cose)),
+            req.expected_model_hash_hex,
+            req.model_dir,
+            req.input_format,
+            model.manifest.runtime,
+            self.ort_pack_dir,
+            cfg.env,
+            gpu
+        );
+        let (exe, warm) = (self.exe.clone(), self.warm.clone());
+        tokio::task::spawn_blocking(move || run_blocking(&exe, &cfg, &req, &input, &preempt, &warm, key))
             .await
             .map_err(|e| RunError::Failed(format!("join: {e}")))?
     }
@@ -184,49 +354,60 @@ fn run_blocking(
     req: &RunRequest,
     input: &[u8],
     preempt: &Preempt,
+    warm: &WarmSlot,
+    key: String,
 ) -> Result<RunOutput, RunError> {
     if preempt.fired() {
         return Err(RunError::Preempted);
     }
-    let t0 = std::time::Instant::now();
-    let mut s = spawn_sandboxed(exe, &["run".to_string()], cfg).map_err(|e| RunError::Failed(format!("spawn: {e}")))?;
-    tracing::debug!("runner spawned in {:?} ({:?})", t0.elapsed(), s.level);
-    *preempt.slot.lock().unwrap() = Some(s.process.kill_handle());
+    let t0 = Instant::now();
+    let mut w = match warm.take(&key) {
+        Some(w) => w,
+        None => WarmRunner::spawn(exe, cfg, key)?,
+    };
+    *preempt.slot.lock().unwrap() = Some(w.process.kill_handle());
     if preempt.fired() {
-        s.process.kill_handle().kill();
+        w.process.kill_handle().kill();
     }
-    let mut stderr = std::mem::replace(&mut s.stderr, Box::new(std::io::empty()));
-    let drain = std::thread::spawn(move || {
-        let mut buf = Vec::new();
-        let _ = stderr.by_ref().take(64 * 1024).read_to_end(&mut buf);
-        let _ = std::io::copy(&mut stderr, &mut std::io::sink());
-        String::from_utf8_lossy(&buf).into_owned()
-    });
-    let level = s.level;
     let io = (|| -> std::io::Result<(RunResponse, Vec<u8>)> {
-        write_frame(&mut s.stdin, &serde_json::to_vec(req).map_err(std::io::Error::other)?)?;
-        write_frame(&mut s.stdin, input)?;
-        s.stdin.flush()?;
-        drop(std::mem::replace(&mut s.stdin, Box::new(std::io::sink())));
-        let resp: RunResponse = serde_json::from_slice(&read_frame(&mut s.stdout, 1 << 20)?).map_err(std::io::Error::other)?;
-        let out = read_frame(&mut s.stdout, req.max_output_bytes)?;
+        write_frame(&mut w.stdin, &serde_json::to_vec(req).map_err(std::io::Error::other)?)?;
+        write_frame(&mut w.stdin, input)?;
+        w.stdin.flush()?;
+        let resp: RunResponse = serde_json::from_slice(&read_frame(&mut w.stdout, 1 << 20)?).map_err(std::io::Error::other)?;
+        let out = read_frame(&mut w.stdout, req.max_output_bytes)?;
         Ok((resp, out))
     })();
-    let code = s.process.wait();
-    tracing::debug!("runner finished in {:?}", t0.elapsed());
     *preempt.slot.lock().unwrap() = None;
-    let stderr_text = drain.join().unwrap_or_default();
+    tracing::debug!("runner job {} finished in {:?}", w.jobs + 1, t0.elapsed());
     if preempt.fired() {
+        w.retire("pre-empted");
         return Err(RunError::Preempted);
     }
-    let (resp, out) = io.map_err(|e| RunError::Failed(format!("pipe: {e}; exit {code:?}; {}", stderr_text.trim())))?;
+    let (resp, out) = match io {
+        Ok(r) => r,
+        Err(e) => {
+            let (code, stderr_text) = w.stop();
+            return Err(RunError::Failed(format!("pipe: {e}; exit {code:?}; {}", stderr_text.trim())));
+        }
+    };
+    let level = w.level;
     if !resp.ok {
+        // the runner ends itself after a failed job; make sure of it
+        w.retire("job failed");
         let msg = resp.message.unwrap_or_default();
         return Err(match resp.error_code.as_deref() {
             Some("input_rejected") => RunError::InputRejected(msg),
             Some("bundle_invalid") => RunError::BundleInvalid(msg),
             _ => RunError::Failed(msg),
         });
+    }
+    w.jobs += 1;
+    w.last = Instant::now();
+    if resp.reusable {
+        warm.put(w);
+    } else {
+        // one job per process for this backend (transcription): the runner exits by itself
+        drop(w.stop());
     }
     Ok(RunOutput {
         output: out,

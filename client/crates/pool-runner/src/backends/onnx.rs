@@ -89,14 +89,26 @@ pub fn embed(bundle: &mut VerifiedBundle, inputs: &[String]) -> anyhow::Result<(
     }
 }
 
-fn embed_hf(bundle: &mut VerifiedBundle, inputs: &[String], gpu: bool) -> anyhow::Result<(Vec<Vec<f32>>, u64, &'static str)> {
+/// The tokenizer and ONNX Runtime session of a Hugging Face export, built on the first job and kept for the later jobs
+/// of the same warm runner (T-231). A runner serves one verified bundle ([`crate::serve`]), so one slot is enough.
+/// Holds no job data: inputs and outputs live only for the call that uses them.
+struct HfEngine {
+    tok: HfTokenizer,
+    session: Session,
+    backend: &'static str,
+    has_type_ids: bool,
+}
+
+static HF_ENGINE: std::sync::Mutex<Option<HfEngine>> = std::sync::Mutex::new(None);
+
+fn hf_engine(bundle: &mut VerifiedBundle, gpu: bool) -> anyhow::Result<HfEngine> {
     let layout = hf_layout(bundle.files.keys()).map_err(anyhow::Error::msg)?;
     let tok = HfTokenizer::from_bytes(
         bundle.file(&layout.tokenizer)?,
         layout.tokenizer_config.as_deref().map(|p| bundle.file(p)).transpose()?,
     )
     .map_err(anyhow::Error::msg)?;
-    // The weights (2.3 GB for bge-m3) move out of the bundle without a copy and live as long as this one-job process:
+    // The weights (2.3 GB for bge-m3) move out of the bundle without a copy and live as long as the runner process:
     // ONNX Runtime reads them from memory, and a DirectML attempt that fails can hand the same bytes to the CPU session.
     let mut external = Vec::with_capacity(layout.external.len());
     for (path, name) in &layout.external {
@@ -104,8 +116,18 @@ fn embed_hf(bundle: &mut VerifiedBundle, inputs: &[String], gpu: bool) -> anyhow
         let leaked: &'static [u8] = bytes.leak();
         external.push((name.clone(), leaked));
     }
-    let (mut session, backend) = session(bundle.file(&layout.graph)?, &external, gpu)?;
+    let (session, backend) = session(bundle.file(&layout.graph)?, &external, gpu)?;
     let has_type_ids = session.inputs.iter().any(|i| i.name == "token_type_ids");
+    Ok(HfEngine { tok, session, backend, has_type_ids })
+}
+
+fn embed_hf(bundle: &mut VerifiedBundle, inputs: &[String], gpu: bool) -> anyhow::Result<(Vec<Vec<f32>>, u64, &'static str)> {
+    let mut slot = HF_ENGINE.lock().unwrap_or_else(|p| p.into_inner());
+    if slot.is_none() {
+        *slot = Some(hf_engine(bundle, gpu)?);
+    }
+    let HfEngine { tok, session, backend, has_type_ids } = slot.as_mut().expect("built above");
+    let (backend, has_type_ids) = (*backend, *has_type_ids);
 
     let ids: Vec<Vec<u32>> = inputs.iter().map(|s| tok.encode(s)).collect::<Result<_, _>>().map_err(anyhow::Error::msg)?;
     let tokens = ids.iter().map(|v| v.len() as u64).sum::<u64>();

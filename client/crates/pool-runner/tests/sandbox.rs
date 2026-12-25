@@ -135,6 +135,8 @@ fn run_job_lang(
     let level = s.level;
     let resp: RunResponse = serde_json::from_slice(&read_frame(&mut s.stdout, 1 << 20).unwrap()).unwrap();
     let out = read_frame(&mut s.stdout, 64 << 20).unwrap();
+    // a runner waits for another job of the same model until its stdin closes (warm runner, T-231)
+    drop(std::mem::replace(&mut s.stdin, Box::new(std::io::sink())));
     let _ = s.process.wait();
     (resp, out, level)
 }

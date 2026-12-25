@@ -197,3 +197,53 @@ fn real_bge_m3_matches_the_reference() {
     // embed-v1 canary bar (vault verify/metrics.py COSINE_SAME_PRECISION)
     assert!(min >= 0.995, "{sims:?}");
 }
+
+/// Warm runner (T-231): one ONNX Runtime session serves several jobs and gives the same vectors as a fresh runner.
+#[test]
+fn a_warm_runner_matches_a_fresh_one() {
+    let Some(pack) = pack() else { return };
+    let inputs = strings(&expected()["inputs"]);
+    let fx = bundle(&FILES);
+    let (cold, cold_out) = run(&fx, &inputs, &pack);
+    assert!(cold.ok && cold.reusable, "{cold:?}");
+
+    let req = RunRequest {
+        keyset_b64: pool_proto::keys::b64(&fx.keyset),
+        manifest_b64: pool_proto::keys::b64(&fx.manifest_cose),
+        expected_model_hash_hex: hex::encode(fx.model_hash),
+        model_dir: fx.dir.path().to_string_lossy().into(),
+        input_format: pool_proto::EMBED_BATCH_FORMAT.into(),
+        max_output_bytes: 16 << 20,
+        language: None,
+    };
+    let cfg = SandboxConfig {
+        readable_dirs: vec![fx.dir.path().to_path_buf(), pack.to_path_buf()],
+        env: vec![
+            (pool_runner::accel::PACK_ENV.to_string(), pack.to_string_lossy().into_owned()),
+            (pool_runner::accel::FORCE_CPU_ENV.to_string(), "1".to_string()),
+        ],
+        lpac: false,
+        ..Default::default()
+    };
+    let mut s = spawn_sandboxed(&PathBuf::from(env!("CARGO_BIN_EXE_pool-runner")), &["run".to_string()], &cfg).expect("spawn");
+    let all = serde_json::to_vec(&serde_json::json!({ "inputs": inputs })).unwrap();
+    let one = serde_json::to_vec(&serde_json::json!({ "inputs": [inputs[0].clone()] })).unwrap();
+    for (i, input) in [&all, &one, &all].into_iter().enumerate() {
+        write_frame(&mut s.stdin, &serde_json::to_vec(&req).unwrap()).unwrap();
+        write_frame(&mut s.stdin, input).unwrap();
+        s.stdin.flush().unwrap();
+        let resp: RunResponse = serde_json::from_slice(&read_frame(&mut s.stdout, 1 << 20).unwrap()).unwrap();
+        let out = read_frame(&mut s.stdout, 16 << 20).unwrap();
+        assert!(resp.ok, "job {i}: {resp:?}");
+        if input == &all {
+            let (warm_doc, cold_doc): (serde_json::Value, serde_json::Value) =
+                (serde_json::from_slice(&out).unwrap(), serde_json::from_slice(&cold_out).unwrap());
+            let (a, b) = (vectors(&warm_doc["embeddings"]), vectors(&cold_doc["embeddings"]));
+            for (x, y) in a.iter().zip(&b) {
+                assert!(cosine(x, y) >= 0.99999, "job {i}: warm and fresh runners differ");
+            }
+        }
+    }
+    drop(std::mem::replace(&mut s.stdin, Box::new(std::io::sink())));
+    assert_eq!(s.process.wait().unwrap(), 0);
+}

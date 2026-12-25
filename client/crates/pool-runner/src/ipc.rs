@@ -1,7 +1,8 @@
 //! Memory-only pipe protocol between `pool-core` (parent) and `pool-runner` (sandboxed child).
 //!
-//! parent -> child (stdin):  frame(RunRequest JSON) frame(input bytes), then EOF
-//! child -> parent (stdout): frame(RunResponse JSON) frame(output bytes)
+//! parent -> child (stdin):  frame(RunRequest JSON) frame(input bytes), then the next job's two frames or EOF
+//! child -> parent (stdout): frame(RunResponse JSON) frame(output bytes) per job
+//! A runner serves the next job only after a successful one whose response says `reusable` (see `crate::serve`).
 //! frame = u32 little-endian length + bytes. Nothing touches the disk.
 
 use std::io::{self, Read, Write};
@@ -40,6 +41,10 @@ pub struct RunResponse {
     /// Diagnostic only (never billed): audio milliseconds or tokens x 1000.
     pub units_device_milli: Option<u64>,
     pub backend: Option<String>,
+    /// The runner takes another job for the same model after this one (warm runner, T-231). `false` (also from a
+    /// runner that predates the flag): it exits after this job.
+    #[serde(default)]
+    pub reusable: bool,
 }
 
 impl RunResponse {

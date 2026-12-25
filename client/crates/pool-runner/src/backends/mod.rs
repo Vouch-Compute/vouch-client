@@ -85,6 +85,13 @@ fn rt<E: std::fmt::Display>(e: E) -> BackendError {
     BackendError::Runtime(e.to_string())
 }
 
+/// Whether a runner may take another job after a successful one for this model (warm runner, T-231). Embedding
+/// backends keep only the loaded weights and session between jobs, which hold no job data. Transcription keeps
+/// decoder state across calls, so it stays one job per process.
+pub fn reusable(m: &pool_proto::objects::ModelManifest) -> bool {
+    m.input_format == pool_proto::EMBED_BATCH_FORMAT
+}
+
 /// Run one job on a verified bundle. `input` has already passed `input::validate`. `language` is the lease's
 /// optional BCP 47 hint (transcription only).
 pub fn run(bundle: &mut VerifiedBundle, input: &[u8], language: Option<&str>) -> Result<Output, BackendError> {
@@ -99,7 +106,13 @@ pub fn run(bundle: &mut VerifiedBundle, input: &[u8], language: Option<&str>) ->
         #[cfg(feature = "candle")]
         ("candle", "safetensors", false) => {
             let inputs = crate::input::parse_embed_batch(input)?;
-            let e = candle_embed::Embedder::load(bundle).map_err(rt)?;
+            // loaded on the first job and kept for the later ones of a warm runner (`reusable`); `embed` takes `&self`
+            static EMBEDDER: std::sync::Mutex<Option<candle_embed::Embedder>> = std::sync::Mutex::new(None);
+            let mut slot = EMBEDDER.lock().unwrap_or_else(|p| p.into_inner());
+            if slot.is_none() {
+                *slot = Some(candle_embed::Embedder::load(bundle).map_err(rt)?);
+            }
+            let e = slot.as_ref().expect("loaded above");
             let out = e.embed(&inputs).map_err(rt)?;
             embed_output(&m.model_id, &out.vectors, out.tokens, e.backend)
         }
